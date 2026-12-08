@@ -17,7 +17,7 @@ References:
 ## Requirements
 
 - Node.js 22.12 or later (the SDK supports Node.js 20+, while the complete Web example requires 22.12+).
-- An OpenAI API key and a model ID available to that key.
+- A Groq API key and a model ID available to that key.
 
 ## Setup
 
@@ -29,7 +29,7 @@ Copy-Item .env.example .env
 Set these values in `.env`:
 
 ```dotenv
-OPENAI_API_KEY=your-key
+GROQ_API_KEY=your-key
 OPENWORKER_MODEL=your-exact-model-id
 ```
 
@@ -62,7 +62,7 @@ The production server serves the built UI and API on `http://127.0.0.1:4352`. It
 
 ## SDK integration
 
-`server/openworker/openworkerAdapter.ts` is the only module that directly calls the Harness SDK. It starts the Harness, configures the OpenAI Responses provider with a server-side environment credential, creates a tool-free agent, starts a new session/run, consumes the documented run event stream, reads the final result, and cancels through the session API. Inline comments link those choices to the official documentation. The browser-side adapter in `src/lib/openworker/openworkerAdapter.ts` only talks to this app's API.
+`server/openworker/openworkerAdapter.ts` is the only module that directly calls the Harness SDK. It starts the Harness, configures Groq's OpenAI-compatible Chat Completions endpoint with a server-side environment credential, creates a tool-free agent, starts a new session/run, consumes the documented run event stream, reads the final result, and cancels through the session API. Inline comments link those choices to the official documentation. The browser-side adapter in `src/lib/openworker/openworkerAdapter.ts` only talks to this app's API.
 
 To support webpage automation later, configure a trusted browser-capable MCP server and explicitly register/select its documented tools. This demo intentionally does not invent a browser API or connect to an unspecified MCP service.
 

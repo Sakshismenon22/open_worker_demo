@@ -124,7 +124,7 @@ export function TaskForm({
         )}
         {!ready && !readinessError && (
           <p className="form-hint">
-            Add <code>OPENAI_API_KEY</code> and <code>OPENWORKER_MODEL</code> to{" "}
+            Add <code>GROQ_API_KEY</code> and <code>OPENWORKER_MODEL</code> to{" "}
             <code>.env</code>, then restart the server.
           </p>
         )}
