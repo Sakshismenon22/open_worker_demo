@@ -1,17 +1,36 @@
 import "dotenv/config";
 import express from "express";
+import multer from "multer";
 import { resolve } from "node:path";
 import { OpenWorkerAdapter } from "./openworker/openworkerAdapter.js";
+import { MAX_PDF_PAGES, maxPdfUploadBytes } from "./pdf/pdfProcessor.js";
+import { PdfSummaryService } from "./pdf/pdfSummaryService.js";
 import type { TaskInput } from "./lib/types.js";
 
 const app = express();
 const adapter = new OpenWorkerAdapter();
+const pdfSummaries = new PdfSummaryService(adapter);
 const port = Number(process.env.PORT ?? 4352);
+const pdfUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: maxPdfUploadBytes(),
+    files: 1,
+    fields: 0,
+    parts: 1,
+  },
+});
 
 app.use(express.json({ limit: "64kb" }));
 
 app.get("/api/health", (_request, response) => {
-  response.json(adapter.readiness);
+  response.json({
+    ...adapter.readiness,
+    pdf: {
+      maxPages: MAX_PDF_PAGES,
+      maxUploadBytes: maxPdfUploadBytes(),
+    },
+  });
 });
 
 app.post("/api/tasks", async (request, response) => {
@@ -65,6 +84,142 @@ app.delete("/api/tasks/:runId", async (request, response) => {
     response.status(409).json({ error: messageOf(error) });
   }
 });
+
+app.post("/api/pdf/uploads", receivePdf, async (request, response) => {
+  if (!request.file) {
+    response.status(400).json({ error: "Select a PDF file to upload." });
+    return;
+  }
+  try {
+    const upload = await pdfSummaries.validateUpload(
+      request.file.buffer,
+      request.file.originalname,
+    );
+    response.status(201).json(upload);
+  } catch (error) {
+    const message = messageOf(error);
+    response.status(pdfValidationStatus(message)).json({ error: message });
+  }
+});
+
+app.delete("/api/pdf/uploads/:uploadId", (request, response) => {
+  pdfSummaries.removeUpload(request.params.uploadId);
+  response.status(204).end();
+});
+
+app.post("/api/pdf/uploads/:uploadId/summary", (request, response) => {
+  try {
+    response
+      .status(202)
+      .json(pdfSummaries.startSummary(request.params.uploadId));
+  } catch (error) {
+    response.status(409).json({ error: messageOf(error) });
+  }
+});
+
+app.get("/api/pdf/summaries/:runId/status", (request, response) => {
+  try {
+    response.json(pdfSummaries.getStatus(request.params.runId));
+  } catch (error) {
+    response.status(404).json({ error: messageOf(error) });
+  }
+});
+
+app.get("/api/pdf/summaries/:runId/events", (request, response) => {
+  response.setHeader("Content-Type", "text/event-stream");
+  response.setHeader("Cache-Control", "no-cache, no-transform");
+  response.setHeader("Connection", "keep-alive");
+  response.flushHeaders();
+  let unsubscribe: (() => void) | undefined;
+  response.on("close", () => unsubscribe?.());
+  try {
+    unsubscribe = pdfSummaries.subscribe(request.params.runId, (update) => {
+      response.write(`event: update\ndata: ${JSON.stringify(update)}\n\n`);
+      if (update.kind === "result") response.end();
+    });
+    if (response.writableEnded) unsubscribe();
+  } catch (error) {
+    response.write(
+      `event: update\ndata: ${JSON.stringify({ kind: "error", error: messageOf(error) })}\n\n`,
+    );
+    response.end();
+  }
+});
+
+app.get("/api/pdf/summaries/:runId", (request, response) => {
+  try {
+    response.json(pdfSummaries.getSummary(request.params.runId));
+  } catch (error) {
+    response.status(409).json({ error: messageOf(error) });
+  }
+});
+
+app.get("/api/pdf/summaries/:runId/download", async (request, response) => {
+  try {
+    const summary = pdfSummaries.getSummary(request.params.runId);
+    const pdf = await pdfSummaries.downloadReport(request.params.runId);
+    response
+      .type("application/pdf")
+      .attachment(`${downloadBaseName(summary.filename)}-summary.pdf`)
+      .send(pdf);
+  } catch (error) {
+    response.status(409).json({ error: messageOf(error) });
+  }
+});
+
+app.delete("/api/pdf/summaries/:runId", (request, response) => {
+  try {
+    pdfSummaries.cancel(request.params.runId);
+    response.status(202).json({ accepted: true });
+  } catch (error) {
+    response.status(409).json({ error: messageOf(error) });
+  }
+});
+
+function receivePdf(
+  request: express.Request,
+  response: express.Response,
+  next: express.NextFunction,
+): void {
+  pdfUpload.single("file")(request, response, (error: unknown) => {
+    if (!error) {
+      next();
+      return;
+    }
+    if (error instanceof multer.MulterError) {
+      if (error.code === "LIMIT_FILE_SIZE") {
+        response.status(413).json({
+          error: `The PDF exceeds the ${formatUploadLimit()} upload limit.`,
+        });
+        return;
+      }
+      response.status(400).json({ error: "The PDF upload could not be read." });
+      return;
+    }
+    next(error);
+  });
+}
+
+function pdfValidationStatus(message: string): number {
+  if (/upload limit/iu.test(message)) return 413;
+  if (/maximum is 70|too many validated documents/iu.test(message)) return 422;
+  return 400;
+}
+
+function formatUploadLimit(): string {
+  const megabytes = maxPdfUploadBytes() / (1024 * 1024);
+  return `${Number(megabytes.toFixed(2))} MB`;
+}
+
+function downloadBaseName(filename: string): string {
+  return (
+    filename
+      .replace(/\.pdf$/iu, "")
+      .replace(/[^a-zA-Z0-9._-]+/gu, "-")
+      .replace(/^-+|-+$/gu, "")
+      .slice(0, 100) || "document"
+  );
+}
 
 if (process.env.NODE_ENV === "production") {
   const staticDirectory = resolve("dist");

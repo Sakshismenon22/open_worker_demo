@@ -48,4 +48,8 @@ export type Readiness = {
   configured: boolean;
   ready: boolean;
   error?: string;
+  pdf?: {
+    maxPages: number;
+    maxUploadBytes: number;
+  };
 };
