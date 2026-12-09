@@ -7,6 +7,10 @@ import { MAX_PDF_PAGES, maxPdfUploadBytes } from "./pdf/pdfProcessor.js";
 import { PdfSummaryService } from "./pdf/pdfSummaryService.js";
 import type { TaskInput } from "./lib/types.js";
 
+/*
+Express API, upload handling, health checks, progress streams,
+cancellation, and report downloads.
+*/
 const app = express();
 const adapter = new OpenWorkerAdapter();
 const pdfSummaries = new PdfSummaryService(adapter);

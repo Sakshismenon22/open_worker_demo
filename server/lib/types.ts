@@ -1,3 +1,7 @@
+/*
+ shared task, event, and result types.
+ */
+
 export type TaskInput = {
   instruction: string;
   sourceText: string;
