@@ -32,15 +32,26 @@ export function PdfSummaryWorkspace({ readiness, onBusyChange }: Props) {
   const [localError, setLocalError] = useState<string>();
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState<string>();
+  const [activeReportTab, setActiveReportTab] = useState(0);
   const busy =
     pdf.uploading || pdf.status === "starting" || pdf.status === "running";
   const maxBytes = readiness?.pdf?.maxUploadBytes;
   const maxPages = readiness?.pdf?.maxPages ?? 70;
+  const reportSections = pdf.summary
+    ? splitReportSections(pdf.summary.report)
+    : [];
+  const selectedReportTab = Math.min(
+    activeReportTab,
+    Math.max(reportSections.length - 1, 0),
+  );
+  const activeSection = reportSections[selectedReportTab];
 
   useEffect(
     () => onBusyChange(busy || Boolean(pdf.upload || pdf.summary)),
     [busy, onBusyChange, pdf.summary, pdf.upload],
   );
+
+  useEffect(() => setActiveReportTab(0), [pdf.summary?.runId]);
 
   async function selectFile(file?: File) {
     if (!file) return;
@@ -221,7 +232,7 @@ export function PdfSummaryWorkspace({ readiness, onBusyChange }: Props) {
           {readiness?.ready !== true && (
             <p className="form-hint error-hint">
               {readiness?.error ??
-                "Configure GROQ_API_KEY and OPENWORKER_MODEL on the server to summarise PDFs."}
+                "Configure OMNIROUTE_API_KEY and OPENWORKER_MODEL on the server to summarise PDFs."}
             </p>
           )}
 
@@ -264,8 +275,8 @@ export function PdfSummaryWorkspace({ readiness, onBusyChange }: Props) {
           </div>
           {pdf.status === "failed" && (
             <p className="form-hint">
-              The validated upload has expired from processing memory. Upload
-              the document again to retry.
+              The PDF text is cleared after each summary attempt. Review the
+              error above, address it, then upload the document again to retry.
             </p>
           )}
         </section>
@@ -280,19 +291,6 @@ export function PdfSummaryWorkspace({ readiness, onBusyChange }: Props) {
             </div>
             {pdf.summary && (
               <div className="result-actions">
-                <button
-                  type="button"
-                  className="icon-button"
-                  onClick={() =>
-                    document
-                      .getElementById("pdf-full-report")
-                      ?.scrollIntoView({ behavior: "smooth" })
-                  }
-                  title="View full report"
-                >
-                  <FileText size={15} />
-                  <span>View full report</span>
-                </button>
                 <button
                   type="button"
                   className="icon-button"
@@ -327,9 +325,40 @@ export function PdfSummaryWorkspace({ readiness, onBusyChange }: Props) {
                 </div>
               </div>
               {copyError && <p className="copy-error">{copyError}</p>}
-              <div id="pdf-full-report" className="markdown-output">
-                <ReactMarkdown>{pdf.summary.report}</ReactMarkdown>
+              <div
+                className="report-tabs"
+                role="group"
+                aria-label="Summary sections"
+              >
+                {reportSections.map((section, index) => (
+                  <button
+                    key={`${index}-${section.title}`}
+                    id={`report-tab-${index}`}
+                    type="button"
+                    className="report-tab"
+                    aria-pressed={selectedReportTab === index}
+                    aria-controls="active-report-section"
+                    onClick={() => setActiveReportTab(index)}
+                  >
+                    {section.title}
+                  </button>
+                ))}
               </div>
+              {activeSection && (
+                <section
+                  id="active-report-section"
+                  className="report-tab-panel"
+                  aria-labelledby={`report-tab-${selectedReportTab}`}
+                  aria-live="polite"
+                >
+                  <h3 className="report-section-heading">
+                    {activeSection.title}
+                  </h3>
+                  <div className="markdown-output">
+                    <ReactMarkdown>{activeSection.content}</ReactMarkdown>
+                  </div>
+                </section>
+              )}
             </>
           ) : (
             <div className="result-placeholder">
@@ -369,4 +398,31 @@ export function PdfSummaryWorkspace({ readiness, onBusyChange }: Props) {
 function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.ceil(bytes / 1024)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function splitReportSections(
+  report: string,
+): Array<{ title: string; content: string }> {
+  const sections: Array<{ title: string; content: string }> = [];
+  let title = "Summary";
+  let lines: string[] = [];
+
+  for (const line of report.split(/\r?\n/u)) {
+    const heading = line.match(/^##\s+(.+?)\s*#*\s*$/u);
+    if (heading) {
+      const content = lines.join("\n").trim();
+      if (content) sections.push({ title, content });
+      title = heading[1].trim();
+      lines = [];
+    } else {
+      lines.push(line);
+    }
+  }
+
+  const content = lines.join("\n").trim();
+  if (content) sections.push({ title, content });
+
+  return sections.length > 0
+    ? sections
+    : [{ title: "Summary", content: report.trim() }];
 }

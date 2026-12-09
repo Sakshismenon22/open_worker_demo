@@ -15,11 +15,11 @@ test("summarises multi-chunk PDFs and produces a downloadable report", async () 
     if (prompt.startsWith("Summarise this excerpt")) {
       return "Supported findings include the documented facts and original source pages.";
     }
-    if (prompt.startsWith("Consolidate these summaries")) {
+    if (prompt.startsWith("Synthesize these notes")) {
       return "Consolidated facts preserve the source page references.";
     }
-    if (prompt.startsWith("Create a structured summary report")) {
-      return "## A. Document Overview\nA test document.\n\n## B. Executive Summary\nSupported summary.";
+    if (prompt.startsWith("Create a concise, synthesized report")) {
+      return "## Summary\nA test document.\n\n## Key points\nSupported summary.";
     }
     throw new Error("Unexpected model prompt.");
   });
@@ -40,18 +40,26 @@ test("summarises multi-chunk PDFs and produces a downloadable report", async () 
     await waitForJob(service, runId);
     const summary = service.getSummary(runId);
     assert.equal(summary.filename, "sample-report.pdf");
-    assert.match(summary.report, /A\. Document Overview/u);
+    assert.match(summary.report, /## Summary/u);
     const chunkPrompts = prompts.filter((prompt) =>
       prompt.startsWith("Summarise this excerpt"),
     );
+    assert.match(chunkPrompts[0] ?? "", /in your own words/iu);
+    assert.match(chunkPrompts[0] ?? "", /no more than 100 words/iu);
+    const reportPrompt = prompts.find((prompt) =>
+      prompt.startsWith("Create a concise, synthesized report"),
+    );
+    assert.ok(reportPrompt);
+    assert.match(reportPrompt, /paraphrase the source/iu);
+    assert.match(reportPrompt, /under 250 words/iu);
+    assert.match(reportPrompt, /choose two to four short headings/iu);
+    assert.doesNotMatch(reportPrompt, /## A\. Document Overview/u);
     assert.ok(
       chunkPrompts.length > 1,
       `Expected multiple input chunks, received ${chunkPrompts.length} (${chunkPrompts.map((prompt) => prompt.length).join(", ")} characters).`,
     );
     assert.ok(
-      prompts.some((prompt) =>
-        prompt.startsWith("Consolidate these summaries"),
-      ),
+      prompts.some((prompt) => prompt.startsWith("Synthesize these notes")),
     );
     assert.ok(events.includes("Generating final report"));
     const reportPdf = await service.downloadReport(runId);
@@ -68,8 +76,8 @@ test("completes summary jobs for 5, 50, and 70 page documents", async () => {
   for (const pageCount of [5, 50, 70]) {
     const service = new PdfSummaryService(
       fakeRunner(async (prompt) => {
-        if (prompt.startsWith("Create a structured summary report")) {
-          return "## A. Document Overview\nValidated test report.";
+        if (prompt.startsWith("Create a concise, synthesized report")) {
+          return "## Summary\nValidated test report.";
         }
         return "Supported content appears on the original pages.";
       }),
@@ -101,6 +109,35 @@ test("turns model-provider failures into actionable errors", async () => {
     service.getStatus(runId).error,
     "The model provider rate limit was reached. Please try again shortly.",
   );
+});
+
+test("explains OmniRoute model and connectivity failures", async () => {
+  const cases = [
+    {
+      cause: "model auto not found",
+      expected: /OPENWORKER_MODEL is supported/u,
+    },
+    {
+      cause: "connect ECONNREFUSED 127.0.0.1:20128",
+      expected: /OMNIROUTE_BASE_URL is correct/u,
+    },
+  ];
+
+  for (const { cause, expected } of cases) {
+    const service = new PdfSummaryService(
+      fakeRunner(async () => {
+        throw new Error(cause);
+      }),
+    );
+    const upload = await service.validateUpload(
+      await createPdf(),
+      "failure.pdf",
+    );
+    const { runId } = service.startSummary(upload.uploadId);
+
+    await waitForJob(service, runId);
+    assert.match(service.getStatus(runId).error ?? "", expected);
+  }
 });
 
 function fakeRunner(runPrompt: PdfPromptRunner): PdfSummaryRunner {

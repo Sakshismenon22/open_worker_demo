@@ -488,6 +488,52 @@ textarea:disabled {
   font-size: 9px;
 }
 
+.report-tabs {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  margin-top: 16px;
+  padding: 0 0 8px;
+  border-bottom: 1px solid #e9ecf2;
+  scrollbar-width: thin;
+}
+
+.report-tab {
+  flex: 0 0 auto;
+  padding: 8px 11px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: #7e899d;
+  background: transparent;
+  font-size: 10px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.report-tab:hover {
+  color: #5d45ac;
+  background: #faf9fd;
+}
+
+.report-tab[aria-pressed="true"] {
+  border-color: #e8e1fb;
+  color: #6548c7;
+  background: #f3efff;
+}
+
+.report-tab-panel {
+  min-height: 150px;
+  padding: 17px 3px 4px;
+}
+
+.report-section-heading {
+  margin: 0;
+  color: #29364e;
+  font-family: Manrope, sans-serif;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
 .panel-heading {
   display: flex;
   align-items: flex-start;

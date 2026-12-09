@@ -17,7 +17,7 @@ References:
 ## Requirements
 
 - Node.js 22.12 or later (the SDK supports Node.js 20+, while the complete Web example requires 22.12+).
-- A Groq API key and a model ID available to that key.
+- An OmniRoute API key, a running OmniRoute gateway, and a model ID supported by that gateway.
 - Text-based PDFs for the initial PDF workflow. OCR for scanned documents is not available.
 
 ## Setup
@@ -30,9 +30,18 @@ Copy-Item .env.example .env
 Set these values in `.env`:
 
 ```dotenv
-GROQ_API_KEY=your-key
-OPENWORKER_MODEL=your-exact-model-id
+OMNIROUTE_API_KEY=your-key
+OMNIROUTE_BASE_URL=http://127.0.0.1:20128/v1
+OPENWORKER_MODEL=openai/gpt-oss-120b
 ```
+
+OmniRoute's default local gateway listens at `http://127.0.0.1:20128/v1`.
+Change `OMNIROUTE_BASE_URL` if your gateway uses a different address, and set
+`OPENWORKER_MODEL` to a concrete model ID supported by that gateway. The
+example uses `openai/gpt-oss-120b`, verified with the Harness Responses API;
+using an explicit ID avoids automatic routing to an incompatible provider.
+Keep the API key only in the server-side `.env`; do not use a `VITE_` variable
+for it.
 
 Optional server-side PDF/model limits:
 
@@ -87,9 +96,9 @@ The production server serves the built UI and API on `http://127.0.0.1:4352`. It
 3. After successful validation, select **Summarise PDF**. Text is split using
    a conservative token estimate and the configured model context window. The
    Harness processes chunks sequentially, then consolidates the chunk summaries
-   before generating a report with sections for overview, executive summary,
-   section summaries, findings, important information, conclusion, and source
-   references.
+   before generating a paraphrased report of up to 250 words. Its headings are
+   selected to fit the document rather than following a fixed template; use the
+   report tabs to browse sections.
 4. Follow real server processing stages and SDK events in the live activity
    panel. Copy the report or download it as a PDF. Use **Summarise another
    document** to clear the current workspace.
@@ -114,12 +123,12 @@ The server exposes:
 
 ## SDK integration
 
-`server/openworker/openworkerAdapter.ts` is the only module that directly calls the Harness SDK. It starts the Harness, configures Groq's OpenAI-compatible Chat Completions endpoint with a server-side environment credential, creates a tool-free agent, starts a new session/run, consumes the documented run event stream, reads the final result, and cancels through the session API. Inline comments link those choices to the official documentation. The browser-side adapter in `src/lib/openworker/openworkerAdapter.ts` only talks to this app's API.
+`server/openworker/openworkerAdapter.ts` is the only module that directly calls the Harness SDK. It starts the Harness, configures OmniRoute's OpenAI-compatible Responses endpoint with a server-side environment credential, creates a tool-free agent, starts a new session/run, consumes the documented run event stream, reads the final result, and cancels through the session API. The browser-side adapter in `src/lib/openworker/openworkerAdapter.ts` only talks to this app's API.
 
 PDF extraction uses PDF.js on the server with PDF JavaScript evaluation
 disabled. The report download is generated locally by PDFKit; neither step adds
 another model provider or calls an external PDF service. The browser never
-receives the Groq API key.
+receives the OmniRoute API key.
 
 To support webpage automation later, configure a trusted browser-capable MCP server and explicitly register/select its documented tools. This demo intentionally does not invent a browser API or connect to an unspecified MCP service.
 
