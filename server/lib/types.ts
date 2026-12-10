@@ -27,3 +27,17 @@ export type TaskUpdate =
   | { kind: "event"; event: TaskEvent }
   | { kind: "result"; result: TaskResult }
   | { kind: "error"; error: string };
+
+export type DocumentSearchMatch = {
+  pageNumber: number;
+  excerpt: string;
+  matchedTerms: string[];
+};
+
+export type DocumentSearchResult = {
+  matches: DocumentSearchMatch[];
+};
+
+export type PdfWorkflowTools = {
+  searchDocument: (query: string, maxResults: number) => DocumentSearchResult;
+};

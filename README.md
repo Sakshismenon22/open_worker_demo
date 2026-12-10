@@ -84,7 +84,9 @@ The production server serves the built UI and API on `http://127.0.0.1:4352`. It
 - Worker events are streamed over Server-Sent Events. Event timestamps are the server's receipt times; the SDK journal event ID is preserved in each event ID.
 - Cancel calls the SDK's `session.cancel()`. Reset clears the displayed task and its in-memory event record; a later task creates a new session. It does not delete durable Harness history.
 - SDK state is stored in `.openworker-state/`.
-- The agent has no tools. The event panel still displays the actual SDK event stream, including tool summaries if the selected runtime ever emits them.
+- The text-task agent has no tools. The PDF agent has one read-only
+  `document.search_document` tool, scoped to the current upload and returning
+  short excerpts with original page numbers.
 
 ## PDF summarisation workflow
 
@@ -93,13 +95,18 @@ The production server serves the built UI and API on `http://127.0.0.1:4352`. It
    encrypted, empty, oversized, or over-70-page documents, and extracts text
    page by page. A PDF with no extractable text receives an explicit OCR-not-
    available message. Pages with no text are identified in the report.
-3. After successful validation, select **Summarise PDF**. Text is split using
+3. Use **Document Search** to find literal keywords in the extracted text and
+   inspect matching passages with their original page numbers. Search is
+   available while the validated upload is active; text is cleared after a
+   summary attempt.
+4. After successful validation, select **Summarise PDF**. Text is split using
    a conservative token estimate and the configured model context window. The
    Harness processes chunks sequentially, then consolidates the chunk summaries
    before generating a paraphrased report of up to 250 words. Its headings are
-   selected to fit the document rather than following a fixed template; use the
-   report tabs to browse sections.
-4. Follow real server processing stages and SDK events in the live activity
+   selected to fit the document rather than following a fixed template. The
+   PDF agent can search the current upload for supporting passages and page
+   references; use the report tabs to browse sections.
+5. Follow real server processing stages and SDK events in the live activity
    panel. Copy the report or download it as a PDF. Use **Summarise another
    document** to clear the current workspace.
 
@@ -113,6 +120,8 @@ the app.
 The server exposes:
 
 - `POST /api/pdf/uploads` — upload, validate, and extract a PDF.
+- `POST /api/pdf/uploads/:uploadId/search` — search a validated upload for
+  literal keywords and return matching excerpts with page numbers.
 - `DELETE /api/pdf/uploads/:uploadId` — discard a validated upload.
 - `POST /api/pdf/uploads/:uploadId/summary` — start its Harness summary job.
 - `GET /api/pdf/summaries/:runId/status` and `/events` — processing status and
@@ -123,7 +132,7 @@ The server exposes:
 
 ## SDK integration
 
-`server/openworker/openworkerAdapter.ts` is the only module that directly calls the Harness SDK. It starts the Harness, configures OmniRoute's OpenAI-compatible Responses endpoint with a server-side environment credential, creates a tool-free agent, starts a new session/run, consumes the documented run event stream, reads the final result, and cancels through the session API. The browser-side adapter in `src/lib/openworker/openworkerAdapter.ts` only talks to this app's API.
+`server/openworker/openworkerAdapter.ts` is the only module that directly calls the Harness SDK. It starts the Harness, configures OmniRoute's OpenAI-compatible Responses endpoint with a server-side environment credential, registers the read-only PDF search callback, and creates separate text-task and PDF agents. The PDF agent can search only the currently active upload's extracted text; the callback returns bounded excerpts with page numbers and has no filesystem or network access. Each prompt gets a fresh session/run, whose events and result are consumed by the server; cancellation uses the session API. The browser-side adapter in `src/lib/openworker/openworkerAdapter.ts` only talks to this app's API.
 
 PDF extraction uses PDF.js on the server with PDF JavaScript evaluation
 disabled. The report download is generated locally by PDFKit; neither step adds
