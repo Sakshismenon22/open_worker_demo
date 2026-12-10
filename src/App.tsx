@@ -1,13 +1,25 @@
-import { BookOpen, Github, ShieldCheck } from "lucide-react";
+import {
+  BookOpen,
+  FileText,
+  Github,
+  ShieldCheck,
+  WandSparkles,
+} from "lucide-react";
+import { useState } from "react";
 import { EventLog } from "./components/EventLog";
 import { ExecutionStatus } from "./components/ExecutionStatus";
 import { Header } from "./components/Header";
+import { PdfSummaryWorkspace } from "./components/PdfSummaryWorkspace";
 import { ResultPanel } from "./components/ResultPanel";
 import { TaskForm } from "./components/TaskForm";
 import { useOpenWorkerTask } from "./hooks/useOpenWorkerTask";
 
 export default function App() {
   const task = useOpenWorkerTask();
+  const [mode, setMode] = useState<"pdf" | "text">("pdf");
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const taskBusy = task.status === "starting" || task.status === "running";
+  const canSwitch = !taskBusy && !pdfBusy;
 
   return (
     <div className="app-shell">
@@ -16,16 +28,16 @@ export default function App() {
         <section className="intro">
           <div className="intro-copy">
             <span className="intro-tag">
-              <span /> HARNESS SDK PLAYGROUND
+              <span /> OPENWORKER DOCUMENT WORKSPACE
             </span>
             <h1>
-              Make busywork
+              Turn documents
               <br />
-              <em>worker work.</em>
+              <em>into insight.</em>
             </h1>
             <p>
-              Run a text-processing task and follow every step from start to
-              result.
+              Summarise PDFs with server-side extraction and your configured
+              OpenWorker model.
             </p>
           </div>
           <div className="intro-art" aria-hidden="true">
@@ -39,30 +51,60 @@ export default function App() {
           </div>
         </section>
 
-        <div className="dashboard-grid">
-          <div className="left-column">
-            <TaskForm
-              status={task.status}
-              ready={task.readiness?.ready === true}
-              readinessError={task.readiness?.error}
-              cancelRequested={task.cancelRequested}
-              onStart={(input) => void task.startTask(input)}
-              onCancel={() => void task.cancelTask()}
-              onReset={() => void task.reset()}
-            />
-            <ResultPanel result={task.result} />
-          </div>
-          <div className="right-column">
-            <ExecutionStatus
-              status={task.status}
-              runId={task.runId}
-              startedAt={task.startedAt}
-              endedAt={task.endedAt}
-              error={task.error}
-            />
-            <EventLog events={task.events} status={task.status} />
-          </div>
+        <div className="mode-switch" role="tablist" aria-label="Task type">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "pdf"}
+            className={mode === "pdf" ? "mode-tab is-selected" : "mode-tab"}
+            disabled={!canSwitch}
+            onClick={() => setMode("pdf")}
+          >
+            <FileText size={15} /> PDF summariser
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "text"}
+            className={mode === "text" ? "mode-tab is-selected" : "mode-tab"}
+            disabled={!canSwitch}
+            onClick={() => setMode("text")}
+          >
+            <WandSparkles size={15} /> Text task
+          </button>
         </div>
+
+        {mode === "pdf" ? (
+          <PdfSummaryWorkspace
+            readiness={task.readiness}
+            onBusyChange={setPdfBusy}
+          />
+        ) : (
+          <div className="dashboard-grid">
+            <div className="left-column">
+              <TaskForm
+                status={task.status}
+                ready={task.readiness?.ready === true}
+                readinessError={task.readiness?.error}
+                cancelRequested={task.cancelRequested}
+                onStart={(input) => void task.startTask(input)}
+                onCancel={() => void task.cancelTask()}
+                onReset={() => void task.reset()}
+              />
+              <ResultPanel result={task.result} />
+            </div>
+            <div className="right-column">
+              <ExecutionStatus
+                status={task.status}
+                runId={task.runId}
+                startedAt={task.startedAt}
+                endedAt={task.endedAt}
+                error={task.error}
+              />
+              <EventLog events={task.events} status={task.status} />
+            </div>
+          </div>
+        )}
       </main>
       <footer className="footer">
         <span>
