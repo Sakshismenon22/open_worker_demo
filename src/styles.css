@@ -287,6 +287,110 @@ textarea:disabled {
   padding: 23px 24px 21px;
 }
 
+.document-search-panel {
+  padding: 23px 24px 21px;
+}
+
+.document-search-description {
+  margin: 13px 0 0;
+  color: #78849a;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.document-search-form {
+  display: grid;
+  gap: 7px;
+  margin-top: 16px;
+}
+
+.document-search-form label {
+  color: #536078;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.document-search-controls {
+  display: flex;
+  gap: 8px;
+}
+
+.document-search-input {
+  min-width: 0;
+  height: 36px;
+  flex: 1;
+  padding: 0 10px;
+  border: 1px solid #e3e7ef;
+  border-radius: 8px;
+  color: #39465e;
+  background: #fff;
+  font: inherit;
+  font-size: 11px;
+}
+
+.document-search-input:focus {
+  border-color: #a591e9;
+  outline: 0;
+  box-shadow: 0 0 0 3px #7f63e515;
+}
+
+.document-search-input:disabled {
+  cursor: not-allowed;
+  color: #8790a0;
+  background: #fafbfc;
+}
+
+.document-search-hint {
+  margin-top: 8px;
+}
+
+.document-search-results {
+  display: grid;
+  gap: 8px;
+  margin: 15px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.document-search-result {
+  padding: 11px 12px;
+  border: 1px solid #e9ecf2;
+  border-radius: 8px;
+  background: #fcfcfe;
+}
+
+.document-search-result-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.document-search-result-heading strong {
+  color: #684cc9;
+  font-size: 10px;
+}
+
+.document-search-result-heading span {
+  color: #929bad;
+  font-size: 9px;
+  text-align: right;
+}
+
+.document-search-result p {
+  margin: 7px 0 0;
+  color: #4a566d;
+  font-size: 11px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.document-search-empty {
+  margin: 15px 0 0;
+  color: #828da0;
+  font-size: 11px;
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -1281,6 +1385,7 @@ textarea:disabled {
 
   .task-panel,
   .pdf-upload-panel,
+  .document-search-panel,
   .status-panel,
   .event-panel,
   .result-panel {

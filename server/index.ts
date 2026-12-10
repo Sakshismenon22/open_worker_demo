@@ -1,6 +1,7 @@
 import "dotenv/config";
 import express from "express";
 import multer from "multer";
+import { once } from "node:events";
 import { resolve } from "node:path";
 import { OpenWorkerAdapter } from "./openworker/openworkerAdapter.js";
 import { MAX_PDF_PAGES, maxPdfUploadBytes } from "./pdf/pdfProcessor.js";
@@ -105,6 +106,26 @@ app.post("/api/pdf/uploads", receivePdf, async (request, response) => {
 app.delete("/api/pdf/uploads/:uploadId", (request, response) => {
   pdfSummaries.removeUpload(request.params.uploadId);
   response.status(204).end();
+});
+
+app.post("/api/pdf/uploads/:uploadId/search", (request, response) => {
+  const body: unknown = request.body;
+  if (!isDocumentSearchInput(body)) {
+    response.status(400).json({ error: "Provide a document search query." });
+    return;
+  }
+
+  try {
+    response.json(
+      pdfSummaries.searchUpload(request.params.uploadId, body.query),
+    );
+  } catch (error) {
+    const message = messageOf(error);
+    const status = message.includes("validated PDF is no longer available")
+      ? 404
+      : 400;
+    response.status(status).json({ error: message });
+  }
 });
 
 app.post("/api/pdf/uploads/:uploadId/summary", (request, response) => {
@@ -229,19 +250,40 @@ if (process.env.NODE_ENV === "production") {
   });
 }
 
-await adapter.initialize();
+const server = app.listen(port, "127.0.0.1");
+let listening = false;
+try {
+  await once(server, "listening");
+  listening = true;
+} catch (error) {
+  if (
+    error instanceof Error &&
+    "code" in error &&
+    error.code === "EADDRINUSE"
+  ) {
+    console.error(
+      `OpenWorker server could not start: port ${port} is already in use. Stop the other server or set PORT to a free port.`,
+    );
+    process.exitCode = 1;
+  } else {
+    throw error;
+  }
+}
 
-const server = app.listen(port, "127.0.0.1", () => {
+if (listening) {
   console.log(`OpenWorker Task Demo listening at http://127.0.0.1:${port}`);
-});
+  await adapter.initialize();
+}
 
 async function shutdown(): Promise<void> {
   server.close();
   await adapter.shutdown();
 }
 
-process.once("SIGINT", () => void shutdown());
-process.once("SIGTERM", () => void shutdown());
+if (listening) {
+  process.once("SIGINT", () => void shutdown());
+  process.once("SIGTERM", () => void shutdown());
+}
 
 function isTaskInput(value: unknown): value is TaskInput {
   if (typeof value !== "object" || value === null) return false;
@@ -250,6 +292,15 @@ function isTaskInput(value: unknown): value is TaskInput {
     typeof value.instruction === "string" &&
     "sourceText" in value &&
     typeof value.sourceText === "string"
+  );
+}
+
+function isDocumentSearchInput(value: unknown): value is { query: string } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "query" in value &&
+    typeof value.query === "string"
   );
 }
 

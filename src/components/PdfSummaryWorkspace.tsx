@@ -8,6 +8,7 @@ import {
   FileUp,
   LoaderCircle,
   RefreshCw,
+  Search,
   ShieldCheck,
   Sparkles,
   Upload,
@@ -32,9 +33,18 @@ export function PdfSummaryWorkspace({ readiness, onBusyChange }: Props) {
   const [localError, setLocalError] = useState<string>();
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState<string>();
+  const [searchQuery, setSearchQuery] = useState("");
   const [activeReportTab, setActiveReportTab] = useState(0);
   const busy =
-    pdf.uploading || pdf.status === "starting" || pdf.status === "running";
+    pdf.uploading ||
+    pdf.searching ||
+    pdf.status === "starting" ||
+    pdf.status === "running";
+  const canSearch =
+    Boolean(pdf.upload) &&
+    pdf.status === "idle" &&
+    !pdf.uploading &&
+    !pdf.searching;
   const maxBytes = readiness?.pdf?.maxUploadBytes;
   const maxPages = readiness?.pdf?.maxPages ?? 70;
   const reportSections = pdf.summary
@@ -255,7 +265,8 @@ export function PdfSummaryWorkspace({ readiness, onBusyChange }: Props) {
                   readiness?.ready !== true ||
                   !pdf.upload ||
                   pdf.status !== "idle" ||
-                  pdf.uploading
+                  pdf.uploading ||
+                  pdf.searching
                 }
               >
                 <Sparkles size={16} />
@@ -279,6 +290,86 @@ export function PdfSummaryWorkspace({ readiness, onBusyChange }: Props) {
               error above, address it, then upload the document again to retry.
             </p>
           )}
+        </section>
+
+        <section className="panel document-search-panel">
+          <div className="panel-heading">
+            <div>
+              <div className="eyebrow">
+                <Search size={14} /> DOCUMENT SEARCH
+              </div>
+              <h2>Find passages in your PDF</h2>
+            </div>
+          </div>
+          <p className="document-search-description">
+            Search extracted text for keywords and see matching excerpts with
+            their original page numbers. This does not require a model request.
+          </p>
+          <form
+            className="document-search-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void pdf.searchDocument(searchQuery);
+            }}
+          >
+            <label htmlFor="document-search-query">Keywords or phrase</label>
+            <div className="document-search-controls">
+              <input
+                id="document-search-query"
+                className="document-search-input"
+                type="search"
+                value={searchQuery}
+                maxLength={200}
+                disabled={!canSearch}
+                placeholder="e.g. renewal terms"
+                onChange={(event) => setSearchQuery(event.currentTarget.value)}
+              />
+              <button
+                className="button button-primary"
+                type="submit"
+                disabled={!canSearch || !searchQuery.trim()}
+              >
+                {pdf.searching ? (
+                  <LoaderCircle className="spin" size={15} />
+                ) : (
+                  <Search size={15} />
+                )}
+                {pdf.searching ? "Searching..." : "Search"}
+              </button>
+            </div>
+          </form>
+          <p className="form-hint document-search-hint">
+            {pdf.upload
+              ? "Search is available before summarising. Extracted text is cleared after a summary attempt."
+              : "Upload a PDF first to search its extracted text."}
+          </p>
+          {pdf.searchError && (
+            <div className="pdf-error" role="alert">
+              <AlertCircle size={15} />
+              <span>{pdf.searchError}</span>
+            </div>
+          )}
+          {pdf.searchResults &&
+            (pdf.searchResults.length > 0 ? (
+              <ol className="document-search-results" aria-live="polite">
+                {pdf.searchResults.map((match, index) => (
+                  <li
+                    className="document-search-result"
+                    key={`${match.pageNumber}-${index}`}
+                  >
+                    <div className="document-search-result-heading">
+                      <strong>Page {match.pageNumber}</strong>
+                      <span>Matched: {match.matchedTerms.join(", ")}</span>
+                    </div>
+                    <p>{match.excerpt}</p>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="document-search-empty" aria-live="polite">
+                No matching passages found. Try different keywords.
+              </p>
+            ))}
         </section>
 
         <section className="panel result-panel pdf-report-panel">

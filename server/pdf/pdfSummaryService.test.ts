@@ -7,22 +7,31 @@ import {
   type PdfSummaryRunner,
 } from "./pdfSummaryService.js";
 import { extractPdf } from "./pdfProcessor.js";
+import type { PdfWorkflowTools } from "../lib/types.js";
 
 test("summarises multi-chunk PDFs and produces a downloadable report", async () => {
   const prompts: string[] = [];
-  const runner = fakeRunner(async (prompt) => {
-    prompts.push(prompt);
-    if (prompt.startsWith("Summarise this excerpt")) {
-      return "Supported findings include the documented facts and original source pages.";
-    }
-    if (prompt.startsWith("Synthesize these notes")) {
-      return "Consolidated facts preserve the source page references.";
-    }
-    if (prompt.startsWith("Create a concise, synthesized report")) {
-      return "## Summary\nA test document.\n\n## Key points\nSupported summary.";
-    }
-    throw new Error("Unexpected model prompt.");
-  });
+  let searchedPages: number[] = [];
+  const runner = fakeRunner(
+    async (prompt) => {
+      prompts.push(prompt);
+      if (prompt.startsWith("Summarise this excerpt")) {
+        return "Supported findings include the documented facts and original source pages.";
+      }
+      if (prompt.startsWith("Synthesize these notes")) {
+        return "Consolidated facts preserve the source page references.";
+      }
+      if (prompt.startsWith("Create a concise, synthesized report")) {
+        return "## Summary\nA test document.\n\n## Key points\nSupported summary.";
+      }
+      throw new Error("Unexpected model prompt.");
+    },
+    (tools) => {
+      searchedPages = tools
+        .searchDocument("First page important record 599", 5)
+        .matches.map((match) => match.pageNumber);
+    },
+  );
   const service = new PdfSummaryService(runner);
   const previous = process.env.OPENWORKER_CONTEXT_TOKENS;
   process.env.OPENWORKER_CONTEXT_TOKENS = "4096";
@@ -41,6 +50,7 @@ test("summarises multi-chunk PDFs and produces a downloadable report", async () 
     const summary = service.getSummary(runId);
     assert.equal(summary.filename, "sample-report.pdf");
     assert.match(summary.report, /## Summary/u);
+    assert.equal(searchedPages[0], 1);
     const chunkPrompts = prompts.filter((prompt) =>
       prompt.startsWith("Summarise this excerpt"),
     );
@@ -94,6 +104,26 @@ test("completes summary jobs for 5, 50, and 70 page documents", async () => {
   }
 });
 
+test("searches a validated upload and rejects it after it is removed", async () => {
+  const service = new PdfSummaryService(
+    fakeRunner(async () => "This prompt is not used by document search."),
+  );
+  const upload = await service.validateUpload(
+    await createPagedPdf(5),
+    "searchable.pdf",
+  );
+
+  const search = service.searchUpload(upload.uploadId, "Page 3");
+  assert.equal(search.matches[0].pageNumber, 3);
+  assert.deepEqual(search.matches[0].matchedTerms, ["page", "3"]);
+
+  service.removeUpload(upload.uploadId);
+  assert.throws(
+    () => service.searchUpload(upload.uploadId, "summary"),
+    /validated PDF is no longer available/u,
+  );
+});
+
 test("turns model-provider failures into actionable errors", async () => {
   const service = new PdfSummaryService(
     fakeRunner(async () => {
@@ -140,9 +170,16 @@ test("explains OmniRoute model and connectivity failures", async () => {
   }
 });
 
-function fakeRunner(runPrompt: PdfPromptRunner): PdfSummaryRunner {
+function fakeRunner(
+  runPrompt: PdfPromptRunner,
+  inspectTools?: (tools: PdfWorkflowTools) => void,
+): PdfSummaryRunner {
   return {
-    runWorkflow<T>(work: (prompt: PdfPromptRunner) => Promise<T>): Promise<T> {
+    runWorkflow<T>(
+      work: (prompt: PdfPromptRunner) => Promise<T>,
+      tools: PdfWorkflowTools,
+    ): Promise<T> {
+      inspectTools?.(tools);
       return work(runPrompt);
     },
   };

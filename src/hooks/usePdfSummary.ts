@@ -10,6 +10,12 @@ export type ValidatedPdf = {
   pagesWithoutText: number[];
 };
 
+export type DocumentSearchMatch = {
+  pageNumber: number;
+  excerpt: string;
+  matchedTerms: string[];
+};
+
 type PdfSummary = {
   runId: string;
   filename: string;
@@ -40,6 +46,9 @@ export function usePdfSummary() {
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadPhase, setUploadPhase] = useState("");
   const [uploadError, setUploadError] = useState<string>();
+  const [searchResults, setSearchResults] = useState<DocumentSearchMatch[]>();
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string>();
   const [status, setStatus] = useState<TaskStatus>("idle");
   const [runId, setRunId] = useState<string>();
   const [events, setEvents] = useState<TaskEvent[]>([]);
@@ -68,6 +77,8 @@ export function usePdfSummary() {
         });
         const previous = upload;
         setUpload(validated);
+        setSearchResults(undefined);
+        setSearchError(undefined);
         setUploadPhase("PDF validated and text extracted");
         if (previous) {
           try {
@@ -94,12 +105,48 @@ export function usePdfSummary() {
       }
     }
     setUpload(undefined);
+    setSearchResults(undefined);
+    setSearchError(undefined);
     setUploadPhase("");
     setUploadProgress(0);
   }, [upload]);
 
+  const searchDocument = useCallback(
+    async (query: string) => {
+      if (!upload || status !== "idle" || searching) return;
+      setSearching(true);
+      setSearchError(undefined);
+      setSearchResults(undefined);
+
+      try {
+        const response = await fetch(
+          `/api/pdf/uploads/${encodeURIComponent(upload.uploadId)}/search`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ query }),
+          },
+        );
+        const body = (await response.json()) as {
+          matches?: DocumentSearchMatch[];
+          error?: string;
+        };
+        if (!response.ok || !Array.isArray(body.matches)) {
+          throw new Error(body.error ?? "The document search failed.");
+        }
+        setSearchResults(body.matches);
+      } catch (cause) {
+        setSearchError(errorOf(cause));
+      } finally {
+        setSearching(false);
+      }
+    },
+    [searching, status, upload],
+  );
+
   const startSummary = useCallback(async () => {
-    if (!upload || status === "starting" || status === "running") return;
+    if (!upload || searching || status === "starting" || status === "running")
+      return;
     stream.current?.close();
     setStatus("starting");
     setError(undefined);
@@ -192,7 +239,7 @@ export function usePdfSummary() {
       setError(errorOf(cause));
       setEndedAt(new Date().toISOString());
     }
-  }, [status, upload]);
+  }, [searching, status, upload]);
 
   const cancelSummary = useCallback(async () => {
     if (!runId || status !== "running" || cancelRequested) return;
@@ -233,8 +280,12 @@ export function usePdfSummary() {
     uploadProgress,
     uploadPhase,
     uploadError,
+    searchResults,
+    searching,
+    searchError,
     validateUpload,
     removeUpload,
+    searchDocument,
     status,
     runId,
     events,
