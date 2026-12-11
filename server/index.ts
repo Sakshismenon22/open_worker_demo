@@ -5,7 +5,10 @@ import { once } from "node:events";
 import { resolve } from "node:path";
 import { OpenWorkerAdapter } from "./openworker/openworkerAdapter.js";
 import { MAX_PDF_PAGES, maxPdfUploadBytes } from "./pdf/pdfProcessor.js";
-import { PdfSummaryService } from "./pdf/pdfSummaryService.js";
+import {
+  MAX_PDF_INSTRUCTION_BYTES,
+  PdfSummaryService,
+} from "./pdf/pdfSummaryService.js";
 import type { TaskInput } from "./lib/types.js";
 
 const app = express();
@@ -129,10 +132,26 @@ app.post("/api/pdf/uploads/:uploadId/search", (request, response) => {
 });
 
 app.post("/api/pdf/uploads/:uploadId/summary", (request, response) => {
+  const instruction = getPdfSummaryInstruction(request.body);
+  if (instruction === undefined) {
+    response.status(400).json({
+      error: "The optional PDF request must be a string.",
+    });
+    return;
+  }
+  if (
+    Buffer.byteLength(instruction.trim(), "utf8") > MAX_PDF_INSTRUCTION_BYTES
+  ) {
+    response.status(400).json({
+      error: `The additional PDF request must be no more than ${MAX_PDF_INSTRUCTION_BYTES} UTF-8 bytes.`,
+    });
+    return;
+  }
+
   try {
     response
       .status(202)
-      .json(pdfSummaries.startSummary(request.params.uploadId));
+      .json(pdfSummaries.startSummary(request.params.uploadId, instruction));
   } catch (error) {
     response.status(409).json({ error: messageOf(error) });
   }
@@ -302,6 +321,15 @@ function isDocumentSearchInput(value: unknown): value is { query: string } {
     "query" in value &&
     typeof value.query === "string"
   );
+}
+
+function getPdfSummaryInstruction(value: unknown): string | undefined {
+  if (value === undefined) return "";
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  if (!("instruction" in value)) return "";
+  return typeof value.instruction === "string" ? value.instruction : undefined;
 }
 
 function messageOf(error: unknown): string {

@@ -34,6 +34,7 @@ export function PdfSummaryWorkspace({ readiness, onBusyChange }: Props) {
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState<string>();
   const [searchQuery, setSearchQuery] = useState("");
+  const [summaryInstruction, setSummaryInstruction] = useState("");
   const [activeReportTab, setActiveReportTab] = useState(0);
   const busy =
     pdf.uploading ||
@@ -239,6 +240,29 @@ export function PdfSummaryWorkspace({ readiness, onBusyChange }: Props) {
             </div>
           )}
 
+          <div className="task-form pdf-instruction-form">
+            <label htmlFor="pdf-instruction">
+              Additional request (optional)
+            </label>
+            <textarea
+              id="pdf-instruction"
+              name="pdf-instruction"
+              maxLength={4000}
+              rows={3}
+              value={summaryInstruction}
+              disabled={busy}
+              onChange={(event) =>
+                setSummaryInstruction(event.currentTarget.value)
+              }
+              placeholder="For example, calculate the average of the reported values."
+              aria-describedby="pdf-instruction-hint"
+            />
+            <p className="form-hint" id="pdf-instruction-hint">
+              Leave blank for a standard summary. Request calculations or
+              statistical analysis here to use sandboxed Python when needed.
+            </p>
+          </div>
+
           {readiness?.ready !== true && (
             <p className="form-hint error-hint">
               {readiness?.error ??
@@ -260,7 +284,7 @@ export function PdfSummaryWorkspace({ readiness, onBusyChange }: Props) {
               <button
                 className="button button-primary"
                 type="button"
-                onClick={() => void pdf.startSummary()}
+                onClick={() => void pdf.startSummary(summaryInstruction)}
                 disabled={
                   readiness?.ready !== true ||
                   !pdf.upload ||

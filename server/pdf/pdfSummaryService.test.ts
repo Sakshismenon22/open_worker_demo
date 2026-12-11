@@ -12,27 +12,19 @@ import type { PdfWorkflowTools } from "../lib/types.js";
 
 test("summarises multi-chunk PDFs and produces a downloadable report", async () => {
   const prompts: string[] = [];
-  let searchedPages: number[] = [];
-  const runner = fakeRunner(
-    async (prompt) => {
-      prompts.push(prompt);
-      if (prompt.startsWith("Summarise this excerpt")) {
-        return "Supported findings include the documented facts and original source pages.";
-      }
-      if (prompt.startsWith("Synthesize these notes")) {
-        return "Consolidated facts preserve the source page references.";
-      }
-      if (prompt.startsWith("Create a concise, synthesized report")) {
-        return "## Summary\nA test document.\n\n## Key points\nSupported summary.";
-      }
-      throw new Error("Unexpected model prompt.");
-    },
-    (tools) => {
-      searchedPages = tools
-        .searchDocument("First page important record 599", 5)
-        .matches.map((match) => match.pageNumber);
-    },
-  );
+  const runner = fakeRunner(async (prompt) => {
+    prompts.push(prompt);
+    if (prompt.startsWith("Summarise this excerpt")) {
+      return "Supported findings include the documented facts and original source pages.";
+    }
+    if (prompt.startsWith("Synthesize these notes")) {
+      return "Consolidated facts preserve the source page references.";
+    }
+    if (prompt.startsWith("Create a concise, synthesized report")) {
+      return "## Summary\nA test document.\n\n## Key points\nSupported summary.";
+    }
+    throw new Error("Unexpected model prompt.");
+  });
   const service = new PdfSummaryService(runner);
   const previous = process.env.OPENWORKER_CONTEXT_TOKENS;
   process.env.OPENWORKER_CONTEXT_TOKENS = "4096";
@@ -51,7 +43,6 @@ test("summarises multi-chunk PDFs and produces a downloadable report", async () 
     const summary = service.getSummary(runId);
     assert.equal(summary.filename, "sample-report.pdf");
     assert.match(summary.report, /## Summary/u);
-    assert.equal(searchedPages[0], 1);
     const chunkPrompts = prompts.filter((prompt) =>
       prompt.startsWith("Summarise this excerpt"),
     );
@@ -65,6 +56,7 @@ test("summarises multi-chunk PDFs and produces a downloadable report", async () 
     assert.match(reportPrompt, /under 250 words/iu);
     assert.match(reportPrompt, /choose two to four short headings/iu);
     assert.doesNotMatch(reportPrompt, /## A\. Document Overview/u);
+    assert.doesNotMatch(reportPrompt, /document\.search_document/u);
     assert.ok(
       chunkPrompts.length > 1,
       `Expected multiple input chunks, received ${chunkPrompts.length} (${chunkPrompts.map((prompt) => prompt.length).join(", ")} characters).`,
@@ -81,6 +73,47 @@ test("summarises multi-chunk PDFs and produces a downloadable report", async () 
     if (previous === undefined) delete process.env.OPENWORKER_CONTEXT_TOKENS;
     else process.env.OPENWORKER_CONTEXT_TOKENS = previous;
   }
+});
+
+test("passes an optional analysis request into the final PDF prompt", async () => {
+  const prompts: string[] = [];
+  const instruction =
+    "Use sandboxed Python to calculate the average of reported values.";
+  const service = new PdfSummaryService(
+    fakeRunner(async (prompt) => {
+      prompts.push(prompt);
+      return prompt.startsWith("Create a concise, synthesized report")
+        ? "## Summary\nA test document."
+        : "Supported findings from the uploaded document.";
+    }),
+  );
+  const upload = await service.validateUpload(await createPdf(), "sample.pdf");
+  const { runId } = service.startSummary(upload.uploadId, instruction);
+
+  await waitForJob(service, runId);
+
+  const reportPrompt = prompts.find((prompt) =>
+    prompt.startsWith("Create a concise, synthesized report"),
+  );
+  assert.ok(reportPrompt);
+  assert.ok(reportPrompt.includes(instruction));
+  assert.match(reportPrompt, /Use analytics\.execute_python only when/u);
+});
+
+test("rejects oversized PDF requests without consuming the validated upload", async () => {
+  const service = new PdfSummaryService(
+    fakeRunner(async () => "This prompt is not used."),
+  );
+  const upload = await service.validateUpload(await createPdf(), "sample.pdf");
+
+  assert.throws(
+    () => service.startSummary(upload.uploadId, "x".repeat(4_001)),
+    /4000 UTF-8 bytes/u,
+  );
+  assert.equal(
+    service.searchUpload(upload.uploadId, "Test").matches[0]?.pageNumber,
+    1,
+  );
 });
 
 test("passes extracted PDF pages to analytics and forwards sandbox events", async () => {

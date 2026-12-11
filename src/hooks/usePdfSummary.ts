@@ -144,102 +144,109 @@ export function usePdfSummary() {
     [searching, status, upload],
   );
 
-  const startSummary = useCallback(async () => {
-    if (!upload || searching || status === "starting" || status === "running")
-      return;
-    stream.current?.close();
-    setStatus("starting");
-    setError(undefined);
-    setSummary(undefined);
-    setEvents([]);
-    setRunId(undefined);
-    setCancelRequested(false);
-    setStartedAt(new Date().toISOString());
-    setEndedAt(undefined);
+  const startSummary = useCallback(
+    async (instruction: string) => {
+      if (!upload || searching || status === "starting" || status === "running")
+        return;
+      stream.current?.close();
+      setStatus("starting");
+      setError(undefined);
+      setSummary(undefined);
+      setEvents([]);
+      setRunId(undefined);
+      setCancelRequested(false);
+      setStartedAt(new Date().toISOString());
+      setEndedAt(undefined);
 
-    try {
-      const response = await fetch(
-        `/api/pdf/uploads/${encodeURIComponent(upload.uploadId)}/summary`,
-        { method: "POST" },
-      );
-      const body = (await response.json()) as {
-        runId?: string;
-        error?: string;
-      };
-      if (!response.ok || !body.runId) {
-        throw new Error(body.error ?? "Could not start the PDF summary.");
-      }
-
-      const currentRunId = body.runId;
-      setRunId(currentRunId);
-      setStatus("running");
-      const source = new EventSource(
-        `/api/pdf/summaries/${encodeURIComponent(currentRunId)}/events`,
-      );
-      stream.current = source;
-      source.addEventListener("update", (message: MessageEvent<string>) => {
-        try {
-          const update = JSON.parse(message.data) as PdfUpdate;
-          if (update.kind === "progress") {
-            setEvents((current) => [
-              ...current,
-              {
-                id: eventId(),
-                type: "pdf_stage",
-                timestamp: new Date().toISOString(),
-                message: update.message,
-                payload: {
-                  stage: update.stage,
-                  progress: update.progress,
-                },
-              },
-            ]);
-          } else if (update.kind === "event") {
-            setEvents((current) => [...current, update.event]);
-          } else if (update.kind === "error") {
-            setError(update.error);
-          } else {
-            if (update.status === "completed" && update.report) {
-              setSummary({
-                runId: currentRunId,
-                filename: upload.filename,
-                ...(upload.title ? { title: upload.title } : {}),
-                pageCount: upload.pageCount,
-                report: update.report,
-              });
-            }
-            setStatus(update.status);
-            setError(update.error);
-            setEndedAt(new Date().toISOString());
-            source.close();
-            setEvents((current) => [
-              ...current,
-              {
-                id: eventId(),
-                type: "pdf_result",
-                timestamp: new Date().toISOString(),
-                message:
-                  update.status === "completed"
-                    ? "The summary report is ready."
-                    : (update.error ?? `PDF summary ${update.status}.`),
-              },
-            ]);
-          }
-        } catch (cause) {
-          setError(errorOf(cause));
-        }
-      });
-      source.onerror = () => {
-        setError(
-          "The progress stream disconnected. It will reconnect while processing continues.",
+      try {
+        const response = await fetch(
+          `/api/pdf/uploads/${encodeURIComponent(upload.uploadId)}/summary`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ instruction }),
+          },
         );
-      };
-    } catch (cause) {
-      setStatus("failed");
-      setError(errorOf(cause));
-      setEndedAt(new Date().toISOString());
-    }
-  }, [searching, status, upload]);
+        const body = (await response.json()) as {
+          runId?: string;
+          error?: string;
+        };
+        if (!response.ok || !body.runId) {
+          throw new Error(body.error ?? "Could not start the PDF summary.");
+        }
+
+        const currentRunId = body.runId;
+        setRunId(currentRunId);
+        setStatus("running");
+        const source = new EventSource(
+          `/api/pdf/summaries/${encodeURIComponent(currentRunId)}/events`,
+        );
+        stream.current = source;
+        source.addEventListener("update", (message: MessageEvent<string>) => {
+          try {
+            const update = JSON.parse(message.data) as PdfUpdate;
+            if (update.kind === "progress") {
+              setEvents((current) => [
+                ...current,
+                {
+                  id: eventId(),
+                  type: "pdf_stage",
+                  timestamp: new Date().toISOString(),
+                  message: update.message,
+                  payload: {
+                    stage: update.stage,
+                    progress: update.progress,
+                  },
+                },
+              ]);
+            } else if (update.kind === "event") {
+              setEvents((current) => [...current, update.event]);
+            } else if (update.kind === "error") {
+              setError(update.error);
+            } else {
+              if (update.status === "completed" && update.report) {
+                setSummary({
+                  runId: currentRunId,
+                  filename: upload.filename,
+                  ...(upload.title ? { title: upload.title } : {}),
+                  pageCount: upload.pageCount,
+                  report: update.report,
+                });
+              }
+              setStatus(update.status);
+              setError(update.error);
+              setEndedAt(new Date().toISOString());
+              source.close();
+              setEvents((current) => [
+                ...current,
+                {
+                  id: eventId(),
+                  type: "pdf_result",
+                  timestamp: new Date().toISOString(),
+                  message:
+                    update.status === "completed"
+                      ? "The summary report is ready."
+                      : (update.error ?? `PDF summary ${update.status}.`),
+                },
+              ]);
+            }
+          } catch (cause) {
+            setError(errorOf(cause));
+          }
+        });
+        source.onerror = () => {
+          setError(
+            "The progress stream disconnected. It will reconnect while processing continues.",
+          );
+        };
+      } catch (cause) {
+        setStatus("failed");
+        setError(errorOf(cause));
+        setEndedAt(new Date().toISOString());
+      }
+    },
+    [searching, status, upload],
+  );
 
   const cancelSummary = useCallback(async () => {
     if (!runId || status !== "running" || cancelRequested) return;

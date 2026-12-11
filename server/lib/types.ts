@@ -52,7 +52,6 @@ export type SandboxExecutionResult = {
 };
 
 export type PdfWorkflowTools = {
-  searchDocument: (query: string, maxResults: number) => DocumentSearchResult;
   analyticsData?: SandboxAnalyticsData;
   onSandboxEvent?: (event: TaskEvent) => void;
 };

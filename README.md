@@ -102,19 +102,17 @@ The production server serves the built UI and API on `http://127.0.0.1:4352`. It
   OmniRoute model requests and agent execution remain in the trusted embedded
   Harness runtime and are not redirected to NVIDIA NIM.
 - Both agents can call `analytics.execute_python` for source-scoped analysis.
-  The PDF agent also has a read-only `document.search_document` tool, scoped
-  to the current upload and returning short excerpts with original page
-  numbers.
+  The PDF agent invokes it for numerical or statistical work requested in the
+  optional PDF instruction field, not for a standard summary.
 - OpenShell applies the gateway's active policy to sandboxed tool execution.
   With no custom/global policy, its restrictive default gives the workload
   read-write access to its working directory and `/tmp`, read-only access to
   required system paths, and no outbound network access. The model connection
   is made by the trusted Harness process, so the sandbox does not need
   OmniRoute network access.
-- The PDF search tool is an application-defined callback and runs in this
-  Node.js application, not inside OpenShell. It is limited to searching the
-  active upload's extracted text and does not access the filesystem or network.
-  OpenShell does not move arbitrary application callbacks into its sandbox.
+- Model-facing PDF search is disabled during summarisation. The separate
+  Document Search panel still searches the active upload's extracted text in
+  this Node.js application and does not access the filesystem or network.
 - The text and PDF agents can call `analytics.execute_python`. On its first
   invocation for a task, the server creates a detached `python:3.12-slim`
   OpenShell sandbox with 1 CPU and 512 MiB of memory. It passes only that task's
@@ -127,8 +125,8 @@ The production server serves the built UI and API on `http://127.0.0.1:4352`. It
   OpenShell sandbox. The app requests sandbox deletion when the task completes,
   fails, or is cancelled. If analytics is never invoked, no sandbox is created.
   Sandbox creation, execution output, and cleanup events appear in the task
-  activity log when the agent invokes analytics. Ordinary summaries do not
-  create a sandbox unless the agent needs Python analysis.
+  activity log when the agent invokes analytics. A standard summary with no
+  additional analysis request does not create a sandbox.
   On Windows, the CLI runs through WSL distribution `Ubuntu` by default; set
   `OPENWORKER_OPENSHELL_WSL_DISTRO` if OpenShell is installed in another
   distribution.
@@ -144,14 +142,17 @@ The production server serves the built UI and API on `http://127.0.0.1:4352`. It
    inspect matching passages with their original page numbers. Search is
    available while the validated upload is active; text is cleared after a
    summary attempt.
-4. After successful validation, select **Summarise PDF**. Text is split using
+4. Optionally enter a calculation or analysis request; leave it blank for a
+   standard summary. After successful validation, select **Summarise PDF**.
+   Text is split using
    a conservative token estimate and the configured model context window. The
    Harness processes chunks sequentially, then consolidates the chunk summaries
    before generating a paraphrased report of up to 250 words. Its headings are
    selected to fit the document rather than following a fixed template. The
-   PDF agent can search the current upload for supporting passages and page
-   references, and can run numerical analysis in a temporary OpenShell Python
-   sandbox when useful; use the report tabs to browse sections.
+   PDF agent uses the temporary OpenShell Python sandbox when the request calls
+   for numerical or statistical analysis. It does not call document search;
+   use the separate **Document Search** panel to find passages manually.
+   Browse the report tabs to inspect sections.
 5. Follow real server processing stages and SDK events in the live activity
    panel. Copy the report or download it as a PDF. Use **Summarise another
    document** to clear the current workspace.
@@ -178,7 +179,7 @@ The server exposes:
 
 ## SDK integration
 
-`server/openworker/openworkerAdapter.ts` is the only module that directly calls the Harness SDK. It starts the Harness, configures OmniRoute's OpenAI-compatible Responses endpoint with a server-side environment credential, registers the PDF search and sandbox analytics tools, and creates separate text-task and PDF agents. The PDF search callback can access only the currently active upload's extracted text; it returns bounded excerpts with page numbers and has no filesystem or network access. Each prompt gets a fresh session/run, whose events and result are consumed by the server; cancellation uses the session API. The browser-side adapter in `src/lib/openworker/openworkerAdapter.ts` only talks to this app's API.
+`server/openworker/openworkerAdapter.ts` is the only module that directly calls the Harness SDK. It starts the Harness, configures OmniRoute's OpenAI-compatible Responses endpoint with a server-side environment credential, registers the sandbox analytics tool, and creates separate text-task and PDF agents. Manual PDF search is handled by the PDF service against only the active upload's extracted text; it returns bounded excerpts with page numbers and has no filesystem or network access. Each prompt gets a fresh session/run, whose events and result are consumed by the server; cancellation uses the session API. The browser-side adapter in `src/lib/openworker/openworkerAdapter.ts` only talks to this app's API.
 
 The Harness starts with native sandboxing disabled; the analytics tool
 separately provisions a task-scoped Python sandbox through the OpenShell CLI
