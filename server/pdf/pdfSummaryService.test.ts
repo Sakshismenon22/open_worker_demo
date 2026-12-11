@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import PDFDocument from "pdfkit";
+import { HarnessError } from "@openworkerai/harness-sdk";
 import {
   PdfSummaryService,
   type PdfPromptRunner,
@@ -204,6 +205,29 @@ test("explains OmniRoute model and connectivity failures", async () => {
     await waitForJob(service, runId);
     assert.match(service.getStatus(runId).error ?? "", expected);
   }
+});
+
+test("does not report embedded Harness failures as OmniRoute failures", async () => {
+  const service = new PdfSummaryService(
+    fakeRunner(async () => {
+      throw new HarnessError(
+        "Remote",
+        "Harness rejected the request; inspect its configuration or durable session state",
+      );
+    }),
+  );
+  const upload = await service.validateUpload(
+    await createPdf(),
+    "runtime-failure.pdf",
+  );
+  const { runId } = service.startSummary(upload.uploadId);
+
+  await waitForJob(service, runId);
+
+  assert.equal(
+    service.getStatus(runId).error,
+    "The embedded OpenWorker runtime rejected the PDF request. Check the server runtime logs and retry.",
+  );
 });
 
 function fakeRunner(

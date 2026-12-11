@@ -53,6 +53,7 @@ export class SandboxedAnalyticsSession {
     private readonly data: SandboxAnalyticsData,
     private readonly onExecution: (result: SandboxExecutionResult) => void,
     private readonly runCommand: OpenShellCommandRunner = runOpenShellCli,
+    private readonly onSandboxCreated: (sandboxName: string) => void = () => {},
   ) {}
 
   async executePython(
@@ -177,6 +178,7 @@ export class SandboxedAnalyticsSession {
     if (result.exitCode !== 0) {
       throw commandFailure("sandbox creation", result);
     }
+    this.onSandboxCreated(this.sandboxName);
   }
 
   private async deleteSandbox(): Promise<boolean> {

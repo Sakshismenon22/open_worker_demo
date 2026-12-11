@@ -94,14 +94,13 @@ The production server serves the built UI and API on `http://127.0.0.1:4352`. It
 - The backend rejects concurrent runs, validates the instruction and source text, and caps combined input at 30,000 UTF-8 bytes.
 - Worker events are streamed over Server-Sent Events. Event timestamps are the server's receipt times; the SDK journal event ID is preserved in each event ID.
 - Cancel calls the SDK's `session.cancel()`. Reset clears the displayed task and its in-memory event record; a later task creates a new session. It does not delete durable Harness history.
-- SDK state for the OpenShell-enabled Harness is stored in
-  `.openworker-state-openshell/`. The previous `.openworker-state/` directory
-  is preserved; sessions are not migrated between sandbox modes.
-- The local Harness starts with its native `openshell` sandbox provider. This
-  configures OpenShell for Harness-managed sandbox execution; starting the
-  Harness alone does not verify that a gateway can provision a sandbox.
-  OmniRoute remains configured in the trusted Harness process; model traffic
-  is not redirected to NVIDIA NIM.
+- Harness state is stored in `.openworker-state-openshell/` to preserve
+  existing durable state. The previous `.openworker-state/` directory remains
+  untouched.
+- The embedded Harness starts with its native sandbox disabled. The analytics
+  tool separately provisions a task-scoped OpenShell sandbox for Python;
+  OmniRoute model requests and agent execution remain in the trusted embedded
+  Harness runtime and are not redirected to NVIDIA NIM.
 - Both agents can call `analytics.execute_python` for source-scoped analysis.
   The PDF agent also has a read-only `document.search_document` tool, scoped
   to the current upload and returning short excerpts with original page
@@ -127,7 +126,9 @@ The production server serves the built UI and API on `http://127.0.0.1:4352`. It
   runtime; only the explicitly invoked Python analytics code runs in the
   OpenShell sandbox. The app requests sandbox deletion when the task completes,
   fails, or is cancelled. If analytics is never invoked, no sandbox is created.
-  Sandbox execution output and cleanup status appear in the task activity log.
+  Sandbox creation, execution output, and cleanup events appear in the task
+  activity log when the agent invokes analytics. Ordinary summaries do not
+  create a sandbox unless the agent needs Python analysis.
   On Windows, the CLI runs through WSL distribution `Ubuntu` by default; set
   `OPENWORKER_OPENSHELL_WSL_DISTRO` if OpenShell is installed in another
   distribution.
@@ -179,9 +180,9 @@ The server exposes:
 
 `server/openworker/openworkerAdapter.ts` is the only module that directly calls the Harness SDK. It starts the Harness, configures OmniRoute's OpenAI-compatible Responses endpoint with a server-side environment credential, registers the PDF search and sandbox analytics tools, and creates separate text-task and PDF agents. The PDF search callback can access only the currently active upload's extracted text; it returns bounded excerpts with page numbers and has no filesystem or network access. Each prompt gets a fresh session/run, whose events and result are consumed by the server; cancellation uses the session API. The browser-side adapter in `src/lib/openworker/openworkerAdapter.ts` only talks to this app's API.
 
-The Harness is started with its `openshell` sandbox provider. The analytics
-tool separately provisions a task-scoped Python sandbox through the OpenShell
-CLI and requests its deletion during task cleanup. OpenShell's gateway owns the
+The Harness starts with native sandboxing disabled; the analytics tool
+separately provisions a task-scoped Python sandbox through the OpenShell CLI
+and requests its deletion during task cleanup. OpenShell's gateway owns the
 container runtime and active filesystem/network policy. The model loop, model
 requests, and PDF search callback remain in the trusted Node/Harness process.
 Review the active OpenShell policy on the gateway before relying on it in a

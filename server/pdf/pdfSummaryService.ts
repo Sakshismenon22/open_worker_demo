@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import PDFDocument from "pdfkit";
+import { HarnessError } from "@openworkerai/harness-sdk";
 import type { PdfWorkflowTools, TaskEvent } from "../lib/types.js";
 import { chunkPages, chunkSummaries, pdfChunkTokenBudget } from "./chunking.js";
 import { searchDocumentPages } from "./documentSearch.js";
@@ -547,6 +548,16 @@ function safeModelError(error: unknown): string {
   }
   if (/401|403|unauthori[sz]ed|authentication/iu.test(message)) {
     return "OpenWorker could not authenticate with the configured model provider. Check the server-side OmniRoute configuration.";
+  }
+  if (
+    error instanceof HarnessError &&
+    error.context?.providerError === undefined &&
+    (error.code === "Remote" ||
+      error.code === "Setup" ||
+      error.code === "Unavailable" ||
+      error.code === "OutcomeUnknown")
+  ) {
+    return "The embedded OpenWorker runtime rejected the PDF request. Check the server runtime logs and retry.";
   }
   return "The OmniRoute request failed. Check the gateway logs for the provider error, then retry the summary.";
 }

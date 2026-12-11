@@ -23,10 +23,12 @@ test("creates on first execution, passes task data, then deletes the sandbox", a
     sourceText: "red, blue, red",
   };
   const results: SandboxExecutionResult[] = [];
+  const created: string[] = [];
   const session = new SandboxedAnalyticsSession(
     data,
     (result) => results.push(result),
     runCommand,
+    (sandboxName) => created.push(sandboxName),
   );
 
   assert.equal(session.sandboxName.startsWith("ana-"), true);
@@ -44,6 +46,7 @@ test("creates on first execution, passes task data, then deletes the sandbox", a
   });
   assert.equal(result.status, "completed");
   assert.equal(result.stdout, "count=3\n");
+  assert.deepEqual(created, [session.sandboxName]);
   assert.deepEqual(results, [result]);
   assert.equal(await session.dispose(), true);
   assert.equal(calls[2]?.args[1], "delete");
@@ -51,6 +54,7 @@ test("creates on first execution, passes task data, then deletes the sandbox", a
 
 test("does not create or report deletion for a task that never runs analytics", async () => {
   let commandCount = 0;
+  const created: string[] = [];
   const session = new SandboxedAnalyticsSession(
     { kind: "text", sourceText: "unused" },
     () => {},
@@ -58,6 +62,7 @@ test("does not create or report deletion for a task that never runs analytics", 
       commandCount += 1;
       return { exitCode: 0, stdout: "", stderr: "" };
     },
+    (sandboxName) => created.push(sandboxName),
   );
 
   assert.equal(await session.dispose(), false);
@@ -66,6 +71,7 @@ test("does not create or report deletion for a task that never runs analytics", 
     /already been deleted/u,
   );
   assert.equal(commandCount, 0);
+  assert.deepEqual(created, []);
 });
 
 test("records failed Python exits and still deletes the sandbox", async () => {
