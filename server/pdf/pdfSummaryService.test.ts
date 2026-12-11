@@ -82,6 +82,42 @@ test("summarises multi-chunk PDFs and produces a downloadable report", async () 
   }
 });
 
+test("passes extracted PDF pages to analytics and forwards sandbox events", async () => {
+  let analyticsPageNumbers: number[] = [];
+  const service = new PdfSummaryService(
+    fakeRunner(
+      async (prompt) =>
+        prompt.startsWith("Create a concise, synthesized report")
+          ? "## Summary\nA test document."
+          : "Supported findings from the uploaded document.",
+      (tools) => {
+        const data = tools.analyticsData;
+        if (data?.kind === "pdf") {
+          analyticsPageNumbers = data.pages.map((page) => page.pageNumber);
+        }
+        tools.onSandboxEvent?.({
+          id: "sandbox:test",
+          type: "sandbox_execution",
+          timestamp: new Date().toISOString(),
+          message: "Python sandbox completed.",
+          payload: { stdout: "count=1" },
+        });
+      },
+    ),
+  );
+  const upload = await service.validateUpload(await createPdf(), "sample.pdf");
+  const { runId } = service.startSummary(upload.uploadId);
+  const eventTypes: string[] = [];
+  service.subscribe(runId, (update) => {
+    if (update.kind === "event") eventTypes.push(update.event.type);
+  });
+
+  await waitForJob(service, runId);
+
+  assert.deepEqual(analyticsPageNumbers, [1]);
+  assert.ok(eventTypes.includes("sandbox_execution"));
+});
+
 test("completes summary jobs for 5, 50, and 70 page documents", async () => {
   for (const pageCount of [5, 50, 70]) {
     const service = new PdfSummaryService(

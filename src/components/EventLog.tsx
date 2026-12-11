@@ -37,6 +37,7 @@ export function EventLog({ events, status }: Props) {
         <div className="event-list">
           {events.map((event) => {
             const isExpanded = expanded === event.id;
+            const sandboxOutput = getSandboxOutput(event);
             return (
               <article className="event-row" key={event.id}>
                 <span className={`event-dot event-${event.type}`} />
@@ -68,6 +69,9 @@ export function EventLog({ events, status }: Props) {
                     </button>
                   </div>
                   <p>{event.message}</p>
+                  {sandboxOutput && (
+                    <pre className="json-payload">{sandboxOutput}</pre>
+                  )}
                   {isExpanded && (
                     <pre className="json-payload">
                       {JSON.stringify(event.payload ?? {}, null, 2)}
@@ -81,4 +85,25 @@ export function EventLog({ events, status }: Props) {
       )}
     </section>
   );
+}
+
+function getSandboxOutput(event: TaskEvent): string | undefined {
+  if (event.type !== "sandbox_execution" || !isRecord(event.payload)) {
+    return undefined;
+  }
+  const stdout =
+    typeof event.payload.stdout === "string" ? event.payload.stdout.trim() : "";
+  const stderr =
+    typeof event.payload.stderr === "string" ? event.payload.stderr.trim() : "";
+  if (stdout) return stdout;
+  if (stderr) return stderr;
+  const exitCode =
+    typeof event.payload.exitCode === "number"
+      ? `Exit code ${event.payload.exitCode}.`
+      : "No output was produced.";
+  return exitCode;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
 }

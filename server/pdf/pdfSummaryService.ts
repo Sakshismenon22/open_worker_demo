@@ -372,6 +372,9 @@ ${source}`,
         {
           searchDocument: (query, maxResults) =>
             searchDocumentPages(upload.pages, query, maxResults),
+          analyticsData: { kind: "pdf", pages: upload.pages },
+          onSandboxEvent: (event) =>
+            this.publish(job, { kind: "event", event }),
         },
       );
 

@@ -9,7 +9,7 @@
     "dev:server": "tsx watch server/index.ts",
     "build": "tsc --noEmit && vite build",
     "start": "tsx server/index.ts",
-    "test": "tsx --test server/pdf/pdfProcessor.test.ts server/pdf/chunking.test.ts server/pdf/documentSearch.test.ts server/pdf/pdfSummaryService.test.ts",
+    "test": "tsx --test server/openworker/sandboxAnalytics.test.ts server/pdf/pdfProcessor.test.ts server/pdf/chunking.test.ts server/pdf/documentSearch.test.ts server/pdf/pdfSummaryService.test.ts",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check ."

@@ -38,6 +38,21 @@ export type DocumentSearchResult = {
   matches: DocumentSearchMatch[];
 };
 
+export type SandboxAnalyticsData =
+  | { kind: "text"; sourceText: string }
+  | { kind: "pdf"; pages: Array<{ pageNumber: number; text: string }> };
+
+export type SandboxExecutionResult = {
+  sandboxName: string;
+  status: "completed" | "failed" | "cancelled";
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+  durationMs: number;
+};
+
 export type PdfWorkflowTools = {
   searchDocument: (query: string, maxResults: number) => DocumentSearchResult;
+  analyticsData?: SandboxAnalyticsData;
+  onSandboxEvent?: (event: TaskEvent) => void;
 };

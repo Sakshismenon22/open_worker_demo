@@ -18,6 +18,9 @@ References:
 
 - Node.js 22.12 or later (the SDK supports Node.js 20+, while the complete Web example requires 22.12+).
 - An OmniRoute API key, a running OmniRoute gateway, and a model ID supported by that gateway.
+- NVIDIA OpenShell with a reachable gateway using the Docker runtime. On
+  Windows, OpenShell currently runs through WSL 2 and Docker Desktop; this
+  OpenShell deployment path is experimental.
 - Text-based PDFs for the initial PDF workflow. OCR for scanned documents is not available.
 
 ## Setup
@@ -59,6 +62,14 @@ reserves context for the prompt and model output. Each model call has a
 two-minute timeout by default, and a complete document workflow has a
 30-minute timeout by default.
 
+Install and start OpenShell using its
+[official installation guide](https://docs.nvidia.com/openshell/latest/about/installation/).
+On Windows, install Docker Desktop, enable its WSL 2 integration for your
+Linux distribution, then install OpenShell inside that WSL distribution. Check
+that `docker version` and `openshell status` work there before starting this
+app. The Harness uses the OpenShell gateway selected by the OpenShell CLI
+configuration; it does not start a generic Docker container itself.
+
 Then start the app:
 
 ```powershell
@@ -83,10 +94,43 @@ The production server serves the built UI and API on `http://127.0.0.1:4352`. It
 - The backend rejects concurrent runs, validates the instruction and source text, and caps combined input at 30,000 UTF-8 bytes.
 - Worker events are streamed over Server-Sent Events. Event timestamps are the server's receipt times; the SDK journal event ID is preserved in each event ID.
 - Cancel calls the SDK's `session.cancel()`. Reset clears the displayed task and its in-memory event record; a later task creates a new session. It does not delete durable Harness history.
-- SDK state is stored in `.openworker-state/`.
-- The text-task agent has no tools. The PDF agent has one read-only
-  `document.search_document` tool, scoped to the current upload and returning
-  short excerpts with original page numbers.
+- SDK state for the OpenShell-enabled Harness is stored in
+  `.openworker-state-openshell/`. The previous `.openworker-state/` directory
+  is preserved; sessions are not migrated between sandbox modes.
+- The local Harness starts with its native `openshell` sandbox provider. This
+  configures OpenShell for Harness-managed sandbox execution; starting the
+  Harness alone does not verify that a gateway can provision a sandbox.
+  OmniRoute remains configured in the trusted Harness process; model traffic
+  is not redirected to NVIDIA NIM.
+- Both agents can call `analytics.execute_python` for source-scoped analysis.
+  The PDF agent also has a read-only `document.search_document` tool, scoped
+  to the current upload and returning short excerpts with original page
+  numbers.
+- OpenShell applies the gateway's active policy to sandboxed tool execution.
+  With no custom/global policy, its restrictive default gives the workload
+  read-write access to its working directory and `/tmp`, read-only access to
+  required system paths, and no outbound network access. The model connection
+  is made by the trusted Harness process, so the sandbox does not need
+  OmniRoute network access.
+- The PDF search tool is an application-defined callback and runs in this
+  Node.js application, not inside OpenShell. It is limited to searching the
+  active upload's extracted text and does not access the filesystem or network.
+  OpenShell does not move arbitrary application callbacks into its sandbox.
+- The text and PDF agents can call `analytics.execute_python`. On its first
+  invocation for a task, the server creates a detached `python:3.12-slim`
+  OpenShell sandbox with 1 CPU and 512 MiB of memory. It passes only that task's
+  source text or extracted PDF pages to Python as the `data` variable. The
+  generated Python code is limited to 16 KiB, input data to 4 MiB, execution to
+  30 seconds, and combined command output to 16 KiB. No model credentials are
+  passed to the sandbox.
+- The Harness agent loop and model requests remain in the trusted Node/Harness
+  runtime; only the explicitly invoked Python analytics code runs in the
+  OpenShell sandbox. The app requests sandbox deletion when the task completes,
+  fails, or is cancelled. If analytics is never invoked, no sandbox is created.
+  Sandbox execution output and cleanup status appear in the task activity log.
+  On Windows, the CLI runs through WSL distribution `Ubuntu` by default; set
+  `OPENWORKER_OPENSHELL_WSL_DISTRO` if OpenShell is installed in another
+  distribution.
 
 ## PDF summarisation workflow
 
@@ -105,7 +149,8 @@ The production server serves the built UI and API on `http://127.0.0.1:4352`. It
    before generating a paraphrased report of up to 250 words. Its headings are
    selected to fit the document rather than following a fixed template. The
    PDF agent can search the current upload for supporting passages and page
-   references; use the report tabs to browse sections.
+   references, and can run numerical analysis in a temporary OpenShell Python
+   sandbox when useful; use the report tabs to browse sections.
 5. Follow real server processing stages and SDK events in the live activity
    panel. Copy the report or download it as a PDF. Use **Summarise another
    document** to clear the current workspace.
@@ -113,9 +158,9 @@ The production server serves the built UI and API on `http://127.0.0.1:4352`. It
 The upload endpoint keeps the PDF in request memory only; extracted text is
 kept in memory only until processing completes, or for up to 15 minutes while
 waiting for a summary. Completed in-memory report records expire after one
-hour. The Harness maintains its own session state in `.openworker-state` as
-described above. No uploaded PDF is written to a temporary file or logged by
-the app.
+hour. The Harness maintains its own session state in
+`.openworker-state-openshell` as described above. No uploaded PDF is written
+to a temporary file or logged by the app.
 
 The server exposes:
 
@@ -132,7 +177,15 @@ The server exposes:
 
 ## SDK integration
 
-`server/openworker/openworkerAdapter.ts` is the only module that directly calls the Harness SDK. It starts the Harness, configures OmniRoute's OpenAI-compatible Responses endpoint with a server-side environment credential, registers the read-only PDF search callback, and creates separate text-task and PDF agents. The PDF agent can search only the currently active upload's extracted text; the callback returns bounded excerpts with page numbers and has no filesystem or network access. Each prompt gets a fresh session/run, whose events and result are consumed by the server; cancellation uses the session API. The browser-side adapter in `src/lib/openworker/openworkerAdapter.ts` only talks to this app's API.
+`server/openworker/openworkerAdapter.ts` is the only module that directly calls the Harness SDK. It starts the Harness, configures OmniRoute's OpenAI-compatible Responses endpoint with a server-side environment credential, registers the PDF search and sandbox analytics tools, and creates separate text-task and PDF agents. The PDF search callback can access only the currently active upload's extracted text; it returns bounded excerpts with page numbers and has no filesystem or network access. Each prompt gets a fresh session/run, whose events and result are consumed by the server; cancellation uses the session API. The browser-side adapter in `src/lib/openworker/openworkerAdapter.ts` only talks to this app's API.
+
+The Harness is started with its `openshell` sandbox provider. The analytics
+tool separately provisions a task-scoped Python sandbox through the OpenShell
+CLI and requests its deletion during task cleanup. OpenShell's gateway owns the
+container runtime and active filesystem/network policy. The model loop, model
+requests, and PDF search callback remain in the trusted Node/Harness process.
+Review the active OpenShell policy on the gateway before relying on it in a
+deployment.
 
 PDF extraction uses PDF.js on the server with PDF JavaScript evaluation
 disabled. The report download is generated locally by PDFKit; neither step adds
