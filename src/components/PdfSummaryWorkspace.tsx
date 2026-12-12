@@ -242,7 +242,7 @@ export function PdfSummaryWorkspace({ readiness, onBusyChange }: Props) {
           {readiness?.ready !== true && (
             <p className="form-hint error-hint">
               {readiness?.error ??
-                "Configure OMNIROUTE_API_KEY and OPENWORKER_MODEL on the server to summarise PDFs."}
+                "Configure AZURE_FOUNDRY_API_KEY, AZURE_FOUNDRY_BASE_URL, and AZURE_FOUNDRY_MODEL on the server to summarise PDFs."}
             </p>
           )}
 

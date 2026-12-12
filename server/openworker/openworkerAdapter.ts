@@ -46,7 +46,7 @@ export class OpenWorkerAdapter {
   get readiness() {
     return {
       configured: Boolean(
-        process.env.OMNIROUTE_API_KEY && process.env.OPENWORKER_MODEL,
+        process.env.AZURE_FOUNDRY_API_KEY && process.env.AZURE_FOUNDRY_BASE_URL && process.env.AZURE_FOUNDRY_MODEL
       ),
       ready: Boolean(this.harness && this.agent && this.pdfAgent),
       error: this.initializationError,
@@ -54,8 +54,8 @@ export class OpenWorkerAdapter {
   }
 
   async initialize(): Promise<void> {
-    const model = process.env.OPENWORKER_MODEL;
-    if (!process.env.OMNIROUTE_API_KEY || !model) {
+    const model = process.env.AZURE_FOUNDRY_MODEL;
+    if (!process.env.AZURE_FOUNDRY_API_KEY || !process.env.AZURE_FOUNDRY_BASE_URL || !model) {
       return;
     }
 
@@ -69,12 +69,12 @@ export class OpenWorkerAdapter {
         sandbox: "off",
       });
       startedHarness = harness;
-      const providerName = "OmniRouteResponses";
+      const providerName = "AzureFoundryChat";
       await harness.setModelProvider({
         name: providerName,
-        api: "responses",
-        baseUrl: process.env.OMNIROUTE_BASE_URL ?? "http://127.0.0.1:20128/v1",
-        credentials: { apiKeyEnv: "OMNIROUTE_API_KEY", storage: "memory" },
+        api: "chat-completions",
+        baseUrl: process.env.AZURE_FOUNDRY_BASE_URL,
+        credentials: { apiKeyEnv: "AZURE_FOUNDRY_API_KEY", storage: "memory" },
       });
       await harness.registerTools({
         namespace: "document",
@@ -226,7 +226,7 @@ export class OpenWorkerAdapter {
     if (!agent) {
       throw new Error(
         this.initializationError ??
-          "Configure OMNIROUTE_API_KEY and OPENWORKER_MODEL, then restart the server.",
+          "Configure AZURE_FOUNDRY_API_KEY, AZURE_FOUNDRY_BASE_URL, and AZURE_FOUNDRY_MODEL, then restart the server.",
       );
     }
     if (this.activeRunId || this.starting || this.workflowActive) {
@@ -288,7 +288,7 @@ export class OpenWorkerAdapter {
     if (!this.agent || !agent) {
       throw new Error(
         this.initializationError ??
-          "Configure OMNIROUTE_API_KEY and OPENWORKER_MODEL, then restart the server.",
+          "Configure AZURE_FOUNDRY_API_KEY, AZURE_FOUNDRY_BASE_URL, and AZURE_FOUNDRY_MODEL, then restart the server.",
       );
     }
     if (this.activeRunId || this.starting || this.workflowActive) {
@@ -365,7 +365,7 @@ export class OpenWorkerAdapter {
     if (!activeAgent) {
       throw new Error(
         this.initializationError ??
-          "Configure OMNIROUTE_API_KEY and OPENWORKER_MODEL, then restart the server.",
+          "Configure AZURE_FOUNDRY_API_KEY, AZURE_FOUNDRY_BASE_URL, and AZURE_FOUNDRY_MODEL, then restart the server.",
       );
     }
     if (!this.workflowActive || this.activeRunId || this.starting) {
