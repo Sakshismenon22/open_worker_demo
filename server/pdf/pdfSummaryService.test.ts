@@ -55,15 +55,14 @@ test("summarises multi-chunk PDFs and produces a downloadable report", async () 
       prompt.startsWith("Summarise this excerpt"),
     );
     assert.match(chunkPrompts[0] ?? "", /in your own words/iu);
-    assert.match(chunkPrompts[0] ?? "", /no more than 100 words/iu);
+    assert.match(chunkPrompts[0] ?? "", /preserving every material fact/iu);
     const reportPrompt = prompts.find((prompt) =>
       prompt.startsWith("Create a concise, synthesized report"),
     );
     assert.ok(reportPrompt);
     assert.match(reportPrompt, /paraphrase the source/iu);
-    assert.match(reportPrompt, /under 250 words/iu);
-    assert.match(reportPrompt, /choose two to four short headings/iu);
-    assert.doesNotMatch(reportPrompt, /## A\. Document Overview/u);
+    assert.match(reportPrompt, /distinct material points/iu);
+    assert.match(reportPrompt, /document-specific headings/iu);
     assert.ok(
       chunkPrompts.length > 1,
       `Expected multiple input chunks, received ${chunkPrompts.length} (${chunkPrompts.map((prompt) => prompt.length).join(", ")} characters).`,

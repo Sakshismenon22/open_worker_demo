@@ -44,6 +44,32 @@ export type WorkerTaskAdapter = {
   resetTask(runId: string): Promise<void>;
 };
 
+export type ToolTestResult = {
+  model: string;
+  endpoint: string;
+  firstTurn: {
+    status: number;
+    finishReason: string | null;
+    content: string | null;
+    toolCall?: {
+      id: string;
+      name: string;
+      arguments: string;
+      parsedArguments: unknown;
+    };
+  };
+  toolResult: {
+    filename: string;
+    pageCount: number;
+    status: string;
+  } | null;
+  finalTurn: {
+    status: number;
+    finishReason: string | null;
+    content: string | null;
+  } | null;
+};
+
 export type Readiness = {
   configured: boolean;
   ready: boolean;

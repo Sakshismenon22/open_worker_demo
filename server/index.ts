@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { OpenWorkerAdapter } from "./openworker/openworkerAdapter.js";
 import { MAX_PDF_PAGES, maxPdfUploadBytes } from "./pdf/pdfProcessor.js";
 import { PdfSummaryService } from "./pdf/pdfSummaryService.js";
+import { runModelToolTest } from "./toolTestService.js";
 import type { TaskInput } from "./lib/types.js";
 
 const app = express();
@@ -47,6 +48,14 @@ app.post("/api/tasks", async (request, response) => {
     response.status(201).json(task);
   } catch (error) {
     response.status(409).json({ error: messageOf(error) });
+  }
+});
+
+app.post("/api/tool-test", async (_request, response) => {
+  try {
+    response.json(await runModelToolTest());
+  } catch (error) {
+    response.status(502).json({ error: messageOf(error) });
   }
 });
 
@@ -106,26 +115,6 @@ app.post("/api/pdf/uploads", receivePdf, async (request, response) => {
 app.delete("/api/pdf/uploads/:uploadId", (request, response) => {
   pdfSummaries.removeUpload(request.params.uploadId);
   response.status(204).end();
-});
-
-app.post("/api/pdf/uploads/:uploadId/search", (request, response) => {
-  const body: unknown = request.body;
-  if (!isDocumentSearchInput(body)) {
-    response.status(400).json({ error: "Provide a document search query." });
-    return;
-  }
-
-  try {
-    response.json(
-      pdfSummaries.searchUpload(request.params.uploadId, body.query),
-    );
-  } catch (error) {
-    const message = messageOf(error);
-    const status = message.includes("validated PDF is no longer available")
-      ? 404
-      : 400;
-    response.status(status).json({ error: message });
-  }
 });
 
 app.post("/api/pdf/uploads/:uploadId/summary", (request, response) => {
@@ -292,15 +281,6 @@ function isTaskInput(value: unknown): value is TaskInput {
     typeof value.instruction === "string" &&
     "sourceText" in value &&
     typeof value.sourceText === "string"
-  );
-}
-
-function isDocumentSearchInput(value: unknown): value is { query: string } {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "query" in value &&
-    typeof value.query === "string"
   );
 }
 

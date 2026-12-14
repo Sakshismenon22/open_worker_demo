@@ -287,109 +287,109 @@ textarea:disabled {
   padding: 23px 24px 21px;
 }
 
-.document-search-panel {
+.tool-test-panel {
   padding: 23px 24px 21px;
 }
 
-.document-search-description {
-  margin: 13px 0 0;
-  color: #78849a;
-  font-size: 11px;
-  line-height: 1.6;
+.tool-result-panel {
+  padding: 23px 24px 21px;
 }
 
-.document-search-form {
+.tool-test-meta {
   display: grid;
-  gap: 7px;
-  margin-top: 16px;
-}
-
-.document-search-form label {
-  color: #536078;
-  font-size: 10px;
-  font-weight: 650;
-}
-
-.document-search-controls {
-  display: flex;
   gap: 8px;
-}
-
-.document-search-input {
-  min-width: 0;
-  height: 36px;
-  flex: 1;
-  padding: 0 10px;
-  border: 1px solid #e3e7ef;
-  border-radius: 8px;
-  color: #39465e;
-  background: #fff;
-  font: inherit;
-  font-size: 11px;
-}
-
-.document-search-input:focus {
-  border-color: #a591e9;
-  outline: 0;
-  box-shadow: 0 0 0 3px #7f63e515;
-}
-
-.document-search-input:disabled {
-  cursor: not-allowed;
-  color: #8790a0;
+  margin-top: 16px;
+  padding: 12px;
+  border: 1px solid #e9ecf2;
+  border-radius: 9px;
   background: #fafbfc;
 }
 
-.document-search-hint {
-  margin-top: 8px;
-}
-
-.document-search-results {
+.tool-test-meta span {
   display: grid;
-  gap: 8px;
-  margin: 15px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.document-search-result {
-  padding: 11px 12px;
-  border: 1px solid #e9ecf2;
-  border-radius: 8px;
-  background: #fcfcfe;
-}
-
-.document-search-result-heading {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.document-search-result-heading strong {
-  color: #684cc9;
+  gap: 3px;
+  color: #69758a;
   font-size: 10px;
-}
-
-.document-search-result-heading span {
-  color: #929bad;
-  font-size: 9px;
-  text-align: right;
-}
-
-.document-search-result p {
-  margin: 7px 0 0;
-  color: #4a566d;
-  font-size: 11px;
-  line-height: 1.6;
   overflow-wrap: anywhere;
 }
 
-.document-search-empty {
-  margin: 15px 0 0;
-  color: #828da0;
+.tool-test-meta strong {
+  color: #3a465b;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.tool-turn {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid #e9ecf2;
+  border-radius: 9px;
+  background: #fff;
+}
+
+.tool-turn-label {
+  color: #6548c7;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.tool-turn-meta {
+  display: flex;
+  gap: 12px;
+  color: #8490a3;
+  font-size: 9px;
+}
+
+.tool-turn pre {
+  max-height: 220px;
+  overflow: auto;
+  margin: 0;
+  padding: 10px;
+  border-radius: 8px;
+  color: #4b5870;
+  background: #f7f8fb;
+  font-family: "DM Mono", monospace;
+  font-size: 10px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tool-final-content {
+  color: #455168;
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+
+.status-copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 15px;
+  color: #66738a;
   font-size: 11px;
 }
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #26b887;
+  box-shadow: 0 0 0 3px #26b88720;
+}
+
+.status-dot.running {
+  background: #704be7;
+  box-shadow: 0 0 0 3px #704be720;
+}
+
 
 .visually-hidden {
   position: absolute;
@@ -592,51 +592,6 @@ textarea:disabled {
   font-size: 9px;
 }
 
-.report-tabs {
-  display: flex;
-  gap: 5px;
-  overflow-x: auto;
-  margin-top: 16px;
-  padding: 0 0 8px;
-  border-bottom: 1px solid #e9ecf2;
-  scrollbar-width: thin;
-}
-
-.report-tab {
-  flex: 0 0 auto;
-  padding: 8px 11px;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  color: #7e899d;
-  background: transparent;
-  font-size: 10px;
-  font-weight: 650;
-  white-space: nowrap;
-}
-
-.report-tab:hover {
-  color: #5d45ac;
-  background: #faf9fd;
-}
-
-.report-tab[aria-pressed="true"] {
-  border-color: #e8e1fb;
-  color: #6548c7;
-  background: #f3efff;
-}
-
-.report-tab-panel {
-  min-height: 150px;
-  padding: 17px 3px 4px;
-}
-
-.report-section-heading {
-  margin: 0;
-  color: #29364e;
-  font-family: Manrope, sans-serif;
-  font-size: 14px;
-  line-height: 1.4;
-}
 
 .panel-heading {
   display: flex;
@@ -1385,7 +1340,6 @@ textarea:disabled {
 
   .task-panel,
   .pdf-upload-panel,
-  .document-search-panel,
   .status-panel,
   .event-panel,
   .result-panel {

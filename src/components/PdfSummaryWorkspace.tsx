@@ -8,7 +8,6 @@ import {
   FileUp,
   LoaderCircle,
   RefreshCw,
-  Search,
   ShieldCheck,
   Sparkles,
   Upload,
@@ -33,35 +32,17 @@ export function PdfSummaryWorkspace({ readiness, onBusyChange }: Props) {
   const [localError, setLocalError] = useState<string>();
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState<string>();
-  const [searchQuery, setSearchQuery] = useState("");
-  const [activeReportTab, setActiveReportTab] = useState(0);
   const busy =
     pdf.uploading ||
-    pdf.searching ||
     pdf.status === "starting" ||
     pdf.status === "running";
-  const canSearch =
-    Boolean(pdf.upload) &&
-    pdf.status === "idle" &&
-    !pdf.uploading &&
-    !pdf.searching;
   const maxBytes = readiness?.pdf?.maxUploadBytes;
   const maxPages = readiness?.pdf?.maxPages ?? 70;
-  const reportSections = pdf.summary
-    ? splitReportSections(pdf.summary.report)
-    : [];
-  const selectedReportTab = Math.min(
-    activeReportTab,
-    Math.max(reportSections.length - 1, 0),
-  );
-  const activeSection = reportSections[selectedReportTab];
 
   useEffect(
     () => onBusyChange(busy || Boolean(pdf.upload || pdf.summary)),
     [busy, onBusyChange, pdf.summary, pdf.upload],
   );
-
-  useEffect(() => setActiveReportTab(0), [pdf.summary?.runId]);
 
   async function selectFile(file?: File) {
     if (!file) return;
@@ -265,8 +246,7 @@ export function PdfSummaryWorkspace({ readiness, onBusyChange }: Props) {
                   readiness?.ready !== true ||
                   !pdf.upload ||
                   pdf.status !== "idle" ||
-                  pdf.uploading ||
-                  pdf.searching
+                  pdf.uploading
                 }
               >
                 <Sparkles size={16} />
@@ -290,86 +270,6 @@ export function PdfSummaryWorkspace({ readiness, onBusyChange }: Props) {
               error above, address it, then upload the document again to retry.
             </p>
           )}
-        </section>
-
-        <section className="panel document-search-panel">
-          <div className="panel-heading">
-            <div>
-              <div className="eyebrow">
-                <Search size={14} /> DOCUMENT SEARCH
-              </div>
-              <h2>Find passages in your PDF</h2>
-            </div>
-          </div>
-          <p className="document-search-description">
-            Search extracted text for keywords and see matching excerpts with
-            their original page numbers. This does not require a model request.
-          </p>
-          <form
-            className="document-search-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void pdf.searchDocument(searchQuery);
-            }}
-          >
-            <label htmlFor="document-search-query">Keywords or phrase</label>
-            <div className="document-search-controls">
-              <input
-                id="document-search-query"
-                className="document-search-input"
-                type="search"
-                value={searchQuery}
-                maxLength={200}
-                disabled={!canSearch}
-                placeholder="e.g. renewal terms"
-                onChange={(event) => setSearchQuery(event.currentTarget.value)}
-              />
-              <button
-                className="button button-primary"
-                type="submit"
-                disabled={!canSearch || !searchQuery.trim()}
-              >
-                {pdf.searching ? (
-                  <LoaderCircle className="spin" size={15} />
-                ) : (
-                  <Search size={15} />
-                )}
-                {pdf.searching ? "Searching..." : "Search"}
-              </button>
-            </div>
-          </form>
-          <p className="form-hint document-search-hint">
-            {pdf.upload
-              ? "Search is available before summarising. Extracted text is cleared after a summary attempt."
-              : "Upload a PDF first to search its extracted text."}
-          </p>
-          {pdf.searchError && (
-            <div className="pdf-error" role="alert">
-              <AlertCircle size={15} />
-              <span>{pdf.searchError}</span>
-            </div>
-          )}
-          {pdf.searchResults &&
-            (pdf.searchResults.length > 0 ? (
-              <ol className="document-search-results" aria-live="polite">
-                {pdf.searchResults.map((match, index) => (
-                  <li
-                    className="document-search-result"
-                    key={`${match.pageNumber}-${index}`}
-                  >
-                    <div className="document-search-result-heading">
-                      <strong>Page {match.pageNumber}</strong>
-                      <span>Matched: {match.matchedTerms.join(", ")}</span>
-                    </div>
-                    <p>{match.excerpt}</p>
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <p className="document-search-empty" aria-live="polite">
-                No matching passages found. Try different keywords.
-              </p>
-            ))}
         </section>
 
         <section className="panel result-panel pdf-report-panel">
@@ -416,40 +316,9 @@ export function PdfSummaryWorkspace({ readiness, onBusyChange }: Props) {
                 </div>
               </div>
               {copyError && <p className="copy-error">{copyError}</p>}
-              <div
-                className="report-tabs"
-                role="group"
-                aria-label="Summary sections"
-              >
-                {reportSections.map((section, index) => (
-                  <button
-                    key={`${index}-${section.title}`}
-                    id={`report-tab-${index}`}
-                    type="button"
-                    className="report-tab"
-                    aria-pressed={selectedReportTab === index}
-                    aria-controls="active-report-section"
-                    onClick={() => setActiveReportTab(index)}
-                  >
-                    {section.title}
-                  </button>
-                ))}
+              <div className="markdown-output pdf-report-content" aria-live="polite">
+                <ReactMarkdown>{pdf.summary.report}</ReactMarkdown>
               </div>
-              {activeSection && (
-                <section
-                  id="active-report-section"
-                  className="report-tab-panel"
-                  aria-labelledby={`report-tab-${selectedReportTab}`}
-                  aria-live="polite"
-                >
-                  <h3 className="report-section-heading">
-                    {activeSection.title}
-                  </h3>
-                  <div className="markdown-output">
-                    <ReactMarkdown>{activeSection.content}</ReactMarkdown>
-                  </div>
-                </section>
-              )}
             </>
           ) : (
             <div className="result-placeholder">
@@ -491,29 +360,3 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function splitReportSections(
-  report: string,
-): Array<{ title: string; content: string }> {
-  const sections: Array<{ title: string; content: string }> = [];
-  let title = "Summary";
-  let lines: string[] = [];
-
-  for (const line of report.split(/\r?\n/u)) {
-    const heading = line.match(/^##\s+(.+?)\s*#*\s*$/u);
-    if (heading) {
-      const content = lines.join("\n").trim();
-      if (content) sections.push({ title, content });
-      title = heading[1].trim();
-      lines = [];
-    } else {
-      lines.push(line);
-    }
-  }
-
-  const content = lines.join("\n").trim();
-  if (content) sections.push({ title, content });
-
-  return sections.length > 0
-    ? sections
-    : [{ title: "Summary", content: report.trim() }];
-}

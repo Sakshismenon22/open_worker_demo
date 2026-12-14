@@ -4,6 +4,7 @@ import {
   Github,
   ShieldCheck,
   WandSparkles,
+  Wrench,
 } from "lucide-react";
 import { useState } from "react";
 import { EventLog } from "./components/EventLog";
@@ -12,14 +13,16 @@ import { Header } from "./components/Header";
 import { PdfSummaryWorkspace } from "./components/PdfSummaryWorkspace";
 import { ResultPanel } from "./components/ResultPanel";
 import { TaskForm } from "./components/TaskForm";
+import { ToolCallWorkspace } from "./components/ToolCallWorkspace";
 import { useOpenWorkerTask } from "./hooks/useOpenWorkerTask";
 
 export default function App() {
   const task = useOpenWorkerTask();
-  const [mode, setMode] = useState<"pdf" | "text">("pdf");
+  const [mode, setMode] = useState<"pdf" | "text" | "tool">("pdf");
   const [pdfBusy, setPdfBusy] = useState(false);
+  const [toolBusy, setToolBusy] = useState(false);
   const taskBusy = task.status === "starting" || task.status === "running";
-  const canSwitch = !taskBusy && !pdfBusy;
+  const canSwitch = !taskBusy && !pdfBusy && !toolBusy;
 
   return (
     <div className="app-shell">
@@ -72,6 +75,16 @@ export default function App() {
           >
             <WandSparkles size={15} /> Text task
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "tool"}
+            className={mode === "tool" ? "mode-tab is-selected" : "mode-tab"}
+            disabled={!canSwitch}
+            onClick={() => setMode("tool")}
+          >
+            <Wrench size={15} /> Tool call test
+          </button>
         </div>
 
         {mode === "pdf" ? (
@@ -79,7 +92,7 @@ export default function App() {
             readiness={task.readiness}
             onBusyChange={setPdfBusy}
           />
-        ) : (
+        ) : mode === "text" ? (
           <div className="dashboard-grid">
             <div className="left-column">
               <TaskForm
@@ -104,6 +117,11 @@ export default function App() {
               <EventLog events={task.events} status={task.status} />
             </div>
           </div>
+        ) : (
+          <ToolCallWorkspace
+            readiness={task.readiness}
+            onBusyChange={setToolBusy}
+          />
         )}
       </main>
       <footer className="footer">
