@@ -70,6 +70,19 @@ export type ToolTestResult = {
   } | null;
 };
 
+export type HarnessToolTestResult = {
+  model: string;
+  status: TaskStatus;
+  finalOutput?: string;
+  failure?: string;
+  providerDiagnostics: unknown[];
+  toolEvents: Array<{
+    type: string;
+    message: string;
+    qualifiedName?: string;
+  }>;
+};
+
 export type Readiness = {
   configured: boolean;
   ready: boolean;

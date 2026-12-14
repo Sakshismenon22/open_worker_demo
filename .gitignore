@@ -2,3 +2,5 @@ node_modules/
 dist/
 .env
 .openworker-state/
+.openworker-state-responses-test/
+.openworker-tool-test/

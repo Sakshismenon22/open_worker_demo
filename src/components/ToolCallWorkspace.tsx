@@ -8,7 +8,11 @@ import {
   Wrench,
 } from "lucide-react";
 import { useState } from "react";
-import type { Readiness, ToolTestResult } from "../lib/openworker/types";
+import type {
+  HarnessToolTestResult,
+  Readiness,
+  ToolTestResult,
+} from "../lib/openworker/types";
 
 type Props = {
   readiness?: Readiness;
@@ -19,6 +23,10 @@ export function ToolCallWorkspace({ readiness, onBusyChange }: Props) {
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<ToolTestResult>();
   const [error, setError] = useState<string>();
+  const [harnessRunning, setHarnessRunning] = useState(false);
+  const [harnessResult, setHarnessResult] =
+    useState<HarnessToolTestResult>();
+  const [harnessError, setHarnessError] = useState<string>();
 
   async function runToolTest() {
     if (running) return;
@@ -51,6 +59,39 @@ export function ToolCallWorkspace({ readiness, onBusyChange }: Props) {
   function reset() {
     setResult(undefined);
     setError(undefined);
+    setHarnessResult(undefined);
+    setHarnessError(undefined);
+  }
+
+  async function runHarnessToolTest() {
+    if (harnessRunning) return;
+    setHarnessRunning(true);
+    onBusyChange(true);
+    setHarnessError(undefined);
+    setHarnessResult(undefined);
+    try {
+      const response = await fetch("/api/harness-tool-test", {
+        method: "POST",
+      });
+      const body = (await response.json()) as
+        | HarnessToolTestResult
+        | { error?: string };
+      if (!response.ok) {
+        throw new Error(
+          "error" in body
+            ? body.error ?? "The Harness tool test failed."
+            : "The Harness tool test failed.",
+        );
+      }
+      setHarnessResult(body as HarnessToolTestResult);
+    } catch (cause) {
+      setHarnessError(
+        cause instanceof Error ? cause.message : "The Harness test failed.",
+      );
+    } finally {
+      setHarnessRunning(false);
+      onBusyChange(false);
+    }
   }
 
   return (
@@ -97,12 +138,31 @@ export function ToolCallWorkspace({ readiness, onBusyChange }: Props) {
               )}
               {running ? "Running tool test..." : "Run tool-call test"}
             </button>
-            {(result || error) && (
+            <button
+              className="button button-secondary"
+              type="button"
+              onClick={() => void runHarnessToolTest()}
+              disabled={
+                running ||
+                harnessRunning ||
+                readiness?.ready !== true
+              }
+            >
+              {harnessRunning ? (
+                <LoaderCircle className="spin" size={16} />
+              ) : (
+                <Wrench size={16} />
+              )}
+              {harnessRunning
+                ? "Running through Harness..."
+                : "Run through OpenWorker Harness"}
+            </button>
+            {(result || error || harnessResult || harnessError) && (
               <button
                 className="button button-quiet"
                 type="button"
                 onClick={reset}
-                disabled={running}
+                disabled={running || harnessRunning}
               >
                 <RotateCcw size={14} />
                 Reset
@@ -114,6 +174,12 @@ export function ToolCallWorkspace({ readiness, onBusyChange }: Props) {
             <div className="pdf-error" role="alert">
               <AlertCircle size={15} />
               <span>{error}</span>
+            </div>
+          )}
+          {harnessError && (
+            <div className="pdf-error" role="alert">
+              <AlertCircle size={15} />
+              <span>{harnessError}</span>
             </div>
           )}
         </section>
@@ -174,6 +240,63 @@ export function ToolCallWorkspace({ readiness, onBusyChange }: Props) {
             )}
           </section>
         )}
+        {harnessResult && (
+          <section className="panel result-panel tool-result-panel">
+            <div className="panel-heading">
+              <div>
+                <div className="eyebrow">
+                  <Wrench size={14} /> OPENWORKER HARNESS
+                </div>
+                <h2>Harness tool-call trace</h2>
+              </div>
+            </div>
+            <div className="tool-test-meta">
+              <span>
+                <strong>Model</strong>
+                {harnessResult.model}
+              </span>
+              <span>
+                <strong>Status</strong>
+                {harnessResult.status}
+              </span>
+            </div>
+            <div className="tool-turn">
+              <span className="tool-turn-label">Provider diagnostics</span>
+              <pre>
+                {harnessResult.providerDiagnostics.length > 0
+                  ? JSON.stringify(harnessResult.providerDiagnostics, null, 2)
+                  : "None"}
+              </pre>
+            </div>
+            <div className="tool-turn">
+              <span className="tool-turn-label">Tool events</span>
+              {harnessResult.toolEvents.length > 0 ? (
+                harnessResult.toolEvents.map((event, index) => (
+                  <div className="tool-turn-meta" key={`${event.type}-${index}`}>
+                    <span>{event.type}</span>
+                    <span>{event.qualifiedName ?? event.message}</span>
+                  </div>
+                ))
+              ) : (
+                <p>No Harness tool_started or tool_finished events were observed.</p>
+              )}
+            </div>
+            {harnessResult.failure && (
+              <div className="tool-turn">
+                <span className="tool-turn-label">Failure</span>
+                <div className="pdf-error">{harnessResult.failure}</div>
+              </div>
+            )}
+            {harnessResult.finalOutput && (
+              <div className="tool-turn">
+                <span className="tool-turn-label">Final model response</span>
+                <div className="tool-final-content">
+                  {harnessResult.finalOutput}
+                </div>
+              </div>
+            )}
+          </section>
+        )}
       </div>
 
       <div className="right-column">
@@ -187,11 +310,19 @@ export function ToolCallWorkspace({ readiness, onBusyChange }: Props) {
             </div>
           </div>
           <div className="status-copy">
-            <span className={running ? "status-dot running" : "status-dot"} />
-            {running
+            <span
+              className={
+                running || harnessRunning ? "status-dot running" : "status-dot"
+              }
+            />
+            {running || harnessRunning
               ? "Waiting for the provider..."
               : result
-                ? "Tool call completed"
+                ? harnessResult
+                  ? "Both tool tests completed"
+                  : "Direct tool call completed"
+                : harnessResult
+                  ? "Harness tool test completed"
                 : error
                   ? "Tool call failed"
                   : "Ready"}

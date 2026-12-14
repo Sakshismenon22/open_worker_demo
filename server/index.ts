@@ -59,6 +59,67 @@ app.post("/api/tool-test", async (_request, response) => {
   }
 });
 
+app.post("/api/harness-tool-test", async (_request, response) => {
+  try {
+    response.json(await adapter.runHarnessToolTest());
+  } catch (error) {
+    response.status(502).json({ error: messageOf(error) });
+  }
+});
+
+app.post("/azure-proxy/chat/completions", async (request, response) => {
+  const baseUrl = process.env.AZURE_FOUNDRY_BASE_URL?.trim();
+  const apiKey = process.env.AZURE_FOUNDRY_API_KEY;
+  if (!baseUrl || !apiKey) {
+    response.status(500).json({ error: "Azure Foundry is not configured." });
+    return;
+  }
+
+  const endpoint = `${baseUrl.replace(/\/+$/u, "")}/chat/completions`;
+  const forwardedBody =
+    typeof request.body === "object" && request.body !== null
+      ? structuredClone(request.body)
+      : request.body;
+
+  if (
+    typeof forwardedBody === "object" &&
+    forwardedBody !== null &&
+    Array.isArray(forwardedBody.tools)
+  ) {
+  }
+  console.error(
+    "[HARNESS PROVIDER REQUEST]",
+    JSON.stringify(forwardedBody, null, 2),
+  );
+
+  try {
+    const upstream = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(forwardedBody),
+    });
+    const text = await upstream.text();
+    console.error(
+      "[HARNESS PROVIDER RESPONSE]",
+      JSON.stringify(
+        {
+          status: upstream.status,
+          statusText: upstream.statusText,
+          body: safeJson(text),
+        },
+        null,
+        2,
+      ),
+    );
+    response.status(upstream.status).type("application/json").send(text);
+  } catch (error) {
+    response.status(502).json({ error: messageOf(error) });
+  }
+});
+
 app.get("/api/tasks/:runId/events", (request, response) => {
   response.setHeader("Content-Type", "text/event-stream");
   response.setHeader("Cache-Control", "no-cache, no-transform");
@@ -282,6 +343,14 @@ function isTaskInput(value: unknown): value is TaskInput {
     "sourceText" in value &&
     typeof value.sourceText === "string"
   );
+}
+
+function safeJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
 }
 
 function messageOf(error: unknown): string {

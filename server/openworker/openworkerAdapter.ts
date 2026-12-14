@@ -33,6 +33,7 @@ export class OpenWorkerAdapter {
   private harness: Harness | undefined;
   private agent: ReturnType<Harness["createAgent"]> | undefined;
   private pdfAgent: ReturnType<Harness["createAgent"]> | undefined;
+  private harnessToolAgent: ReturnType<Harness["createAgent"]> | undefined;
   private readonly tasks = new Map<string, ActiveTask>();
   private activeRunId: string | undefined;
   private starting = false;
@@ -44,7 +45,12 @@ export class OpenWorkerAdapter {
       configured: Boolean(
         process.env.AZURE_FOUNDRY_API_KEY && process.env.AZURE_FOUNDRY_BASE_URL && process.env.AZURE_FOUNDRY_MODEL
       ),
-      ready: Boolean(this.harness && this.agent && this.pdfAgent),
+      ready: Boolean(
+        this.harness &&
+          this.agent &&
+          this.pdfAgent &&
+          this.harnessToolAgent
+      ),
       error: this.initializationError,
     };
   }
@@ -61,7 +67,7 @@ export class OpenWorkerAdapter {
       // Keep the OmniRoute key in this trusted Node process.
       const harness = await Harness.start({
         appId: "openworker-task-demo",
-        stateDir: resolve(".openworker-state"),
+        stateDir: resolve(".openworker-tool-test"),
         sandbox: "off",
       });
       startedHarness = harness;
@@ -71,6 +77,46 @@ export class OpenWorkerAdapter {
         api: "chat-completions",
         baseUrl: process.env.AZURE_FOUNDRY_BASE_URL,
         credentials: { apiKeyEnv: "AZURE_FOUNDRY_API_KEY", storage: "memory" },
+        streamUsage: false,
+      });
+      await harness.registerTools({
+        namespace: "harness_test",
+        tools: {
+          get_document_info: {
+            description:
+              "Return basic information for a document filename in the Harness tool-call test.",
+            version: "1",
+            inputSchema: {
+              type: "object",
+              properties: {
+                filename: {
+                  type: "string",
+                  minLength: 1,
+                  maxLength: 200,
+                },
+              },
+              required: ["filename"],
+              additionalProperties: false,
+            },
+            execute: async (args, context) => {
+              context.signal.throwIfAborted();
+              await context.progress("Executing the Harness document tool.");
+              const filename =
+                typeof args.filename === "string"
+                  ? args.filename
+                  : "quarterly-report.pdf";
+              const result = {
+                filename,
+                pageCount: 12,
+                status: "ready",
+              };
+              await context.progress("Harness tool execution complete.", {
+                pageCount: result.pageCount,
+              });
+              return result;
+            },
+          },
+        },
       });
       // The Web guide's server-owned, tool-free agent flow: https://openworker.com/docs/sdk/server/#create-the-document-agent
       const instructions =
@@ -127,6 +173,35 @@ export class OpenWorkerAdapter {
         approvals: { mode: "never" },
         builtinTools: { askUser: false, readHistory: false },
       });
+      const harnessToolInstructions =
+        "Use harness_test.get_document_info whenever the user asks for document information. Call the tool with the supplied filename, then summarize the tool result.";
+      const harnessToolDefinition = {
+        instructions: harnessToolInstructions,
+        provider: providerName,
+        api: "chat-completions",
+        model,
+        tools: ["harness_test.get_document_info"],
+        planning: false,
+        memory: false,
+        scheduling: false,
+        approvals: { mode: "never" },
+        builtinTools: { askUser: false, readHistory: false },
+      };
+      const harnessToolAgentName = `harness-tool-test-${createHash("sha256")
+        .update(JSON.stringify(harnessToolDefinition))
+        .digest("hex")
+        .slice(0, 12)}`;
+      this.harnessToolAgent = harness.createAgent({
+        name: harnessToolAgentName,
+        instructions: harnessToolInstructions,
+        defaultModel: { provider: providerName, name: model },
+        tools: ["harness_test.get_document_info"],
+        planning: false,
+        memory: false,
+        scheduling: false,
+        approvals: { mode: "never" },
+        builtinTools: { askUser: false, readHistory: false },
+      });
       this.harness = harness;
       this.initializationError = undefined;
     } catch (error) {
@@ -145,6 +220,91 @@ export class OpenWorkerAdapter {
         "OpenWorker initialization failed:",
         this.initializationError,
       );
+    }
+  }
+
+  async runHarnessToolTest(): Promise<{
+    model: string;
+    status: TaskStatus;
+    finalOutput?: string;
+    failure?: string;
+    providerDiagnostics: unknown[];
+    toolEvents: Array<{
+      type: string;
+      message: string;
+      qualifiedName?: string;
+    }>;
+  }> {
+    const agent = this.harnessToolAgent;
+    if (!agent) {
+      throw new Error(
+        this.initializationError ??
+          "Configure AZURE_FOUNDRY_API_KEY, AZURE_FOUNDRY_BASE_URL, and AZURE_FOUNDRY_MODEL, then restart the server.",
+      );
+    }
+    if (this.activeRunId || this.starting || this.workflowActive) {
+      throw new Error(
+        "A task is already running. Cancel or wait for it to finish.",
+      );
+    }
+
+    this.starting = true;
+    let providerDiagnostics: unknown[] = [];
+    let toolEvents: Array<{
+      type: string;
+      message: string;
+      qualifiedName?: string;
+    }> = [];
+    try {
+      const session = await agent.newSession();
+      const run = await session.send(
+        "Use the get_document_info tool for quarterly-report.pdf, then summarize the tool result.",
+        { output: { bufferAttempts: true } },
+      );
+      this.activeRunId = run.id;
+      for await (const item of run.events()) {
+        const event = toTaskEvent(item, true);
+        if (item.summary?.type === "provider_error") {
+          providerDiagnostics = [
+            ...providerDiagnostics,
+            item.summary.diagnostic,
+          ];
+        }
+        if (
+          item.summary?.type === "tool_started" ||
+          item.summary?.type === "tool_finished"
+        ) {
+          toolEvents = [
+            ...toolEvents,
+            {
+              type: item.summary.type,
+              message: event.message,
+              qualifiedName:
+                item.summary.qualifiedName ?? item.summary.tool,
+            },
+          ];
+        }
+      }
+      const result = await run.result();
+      const status: TaskStatus =
+        result.status === "completed"
+          ? "completed"
+          : result.status === "cancelled"
+            ? "cancelled"
+            : "failed";
+      return {
+        model: process.env.AZURE_FOUNDRY_MODEL ?? "",
+        status,
+        ...(typeof result.finalOutput === "string"
+          ? { finalOutput: result.finalOutput }
+          : {}),
+        ...(result.failure ? { failure: result.failure } : {}),
+        providerDiagnostics,
+        toolEvents,
+      };
+    } finally {
+      this.starting = false;
+      this.activeRunId = undefined;
     }
   }
 
