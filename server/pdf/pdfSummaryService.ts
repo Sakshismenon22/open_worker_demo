@@ -511,6 +511,9 @@ function positiveIntegerEnv(
 
 function safeModelError(error: unknown): string {
   const message = error instanceof Error ? error.message : "";
+  if (/safety filter blocked|content filter rejected/iu.test(message)) {
+    return message;
+  }
   if (
     /ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|fetch failed|failed to fetch|socket hang up/iu.test(
       message,

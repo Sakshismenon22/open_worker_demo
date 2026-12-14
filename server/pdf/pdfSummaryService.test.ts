@@ -151,6 +151,10 @@ test("explains OmniRoute model and connectivity failures", async () => {
       cause: "connect ECONNREFUSED 127.0.0.1:20128",
       expected: /OMNIROUTE_BASE_URL is correct/u,
     },
+    {
+      cause: "The model provider safety filter blocked this PDF request.",
+      expected: /safety filter blocked this PDF request/u,
+    },
   ];
 
   for (const { cause, expected } of cases) {
