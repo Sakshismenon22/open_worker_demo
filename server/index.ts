@@ -74,46 +74,239 @@ app.post("/azure-proxy/chat/completions", async (request, response) => {
     response.status(500).json({ error: "Azure Foundry is not configured." });
     return;
   }
-
-  const endpoint = `${baseUrl.replace(/\/+$/u, "")}/chat/completions`;
-  const forwardedBody =
-    typeof request.body === "object" && request.body !== null
-      ? structuredClone(request.body)
-      : request.body;
-
-  if (
-    typeof forwardedBody === "object" &&
-    forwardedBody !== null &&
-    Array.isArray(forwardedBody.tools)
-  ) {
+  if (!isObject(request.body)) {
+    response.status(400).json({ error: "Invalid Chat Completions request." });
+    return;
   }
-  console.error(
-    "[HARNESS PROVIDER REQUEST]",
-    JSON.stringify(forwardedBody, null, 2),
-  );
+
+  const messages: Array<Record<string, unknown>> = [];
+  if (Array.isArray(request.body.messages)) {
+    for (const message of request.body.messages.filter(isObject)) {
+      if (message.role === "assistant" && Array.isArray(message.tool_calls)) {
+        for (const toolCall of message.tool_calls.filter(isObject)) {
+          const fn = isObject(toolCall.function) ? toolCall.function : {};
+          messages.push({
+            type: "function_call",
+            call_id: typeof toolCall.id === "string" ? toolCall.id : "",
+            name: typeof fn.name === "string" ? fn.name : "",
+            arguments:
+              typeof fn.arguments === "string" ? fn.arguments : "{}",
+          });
+        }
+      } else if (message.role === "tool") {
+        messages.push({
+          type: "function_call_output",
+          call_id:
+            typeof message.tool_call_id === "string"
+              ? message.tool_call_id
+              : "",
+          output:
+            typeof message.content === "string"
+              ? message.content
+              : JSON.stringify(message.content),
+        });
+      } else {
+        messages.push({
+          role: typeof message.role === "string" ? message.role : "user",
+          content:
+            typeof message.content === "string"
+              ? message.content
+              : JSON.stringify(message.content),
+        });
+      }
+    }
+  }
+  const tools = Array.isArray(request.body.tools)
+    ? request.body.tools
+        .filter(isObject)
+        .filter((tool) => tool.type === "function")
+        .map((tool) => {
+          const fn = isObject(tool.function) ? tool.function : {};
+          return {
+            type: "function",
+            name: typeof fn.name === "string" ? fn.name : "",
+            description:
+              typeof fn.description === "string" ? fn.description : undefined,
+            parameters: isObject(fn.parameters) ? fn.parameters : undefined,
+          };
+        })
+    : [];
+
+  const azureBody: Record<string, unknown> = {
+    model: process.env.AZURE_FOUNDRY_MODEL,
+    input: messages,
+    max_output_tokens:
+      typeof request.body.max_tokens === "number"
+        ? request.body.max_tokens
+        : 16384,
+  };
+  if (tools.length > 0) azureBody.tools = tools;
+  if (request.body.tool_choice === "required") {
+    azureBody.tool_choice = "required";
+  } else if (isObject(request.body.tool_choice)) {
+    azureBody.tool_choice = "auto";
+  }
 
   try {
-    const upstream = await fetch(endpoint, {
+    const upstream = await fetch(baseUrl, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify(forwardedBody),
+      body: JSON.stringify(azureBody),
     });
     const text = await upstream.text();
-    console.error(
-      "[HARNESS PROVIDER RESPONSE]",
-      JSON.stringify(
-        {
-          status: upstream.status,
-          statusText: upstream.statusText,
-          body: safeJson(text),
+    if (!upstream.ok) {
+      response.status(upstream.status).type("application/json").send(text);
+      return;
+    }
+
+    let payload: unknown;
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      response.status(502).json({ error: "Azure returned an unreadable response." });
+      return;
+    }
+    if (!isObject(payload) || !Array.isArray(payload.output)) {
+      response.status(502).json({ error: "Azure returned an invalid response." });
+      return;
+    }
+
+    const outputText = payload.output
+      .filter(isObject)
+      .flatMap((item) =>
+        Array.isArray(item.content) ? item.content : [],
+      )
+      .filter(isObject)
+      .filter((item) => item.type === "output_text")
+      .map((item) => (typeof item.text === "string" ? item.text : ""))
+      .join("");
+    const toolCalls = payload.output
+      .filter(isObject)
+      .filter((item) => item.type === "function_call")
+      .map((item) => ({
+        id: typeof item.call_id === "string" ? item.call_id : "",
+        type: "function",
+        function: {
+          name: typeof item.name === "string" ? item.name : "",
+          arguments:
+            typeof item.arguments === "string" ? item.arguments : "{}",
         },
-        null,
-        2,
-      ),
-    );
+      }));
+
+    if (request.body.stream === true) {
+      const id =
+        typeof payload.id === "string"
+          ? payload.id
+          : "azure-responses-compat";
+      const created = Math.floor(Date.now() / 1000);
+      response.setHeader("Content-Type", "text/event-stream");
+      response.setHeader("Cache-Control", "no-cache");
+      response.setHeader("Connection", "keep-alive");
+      if (toolCalls.length > 0) {
+        const toolDelta = toolCalls.map((toolCall, index) => ({
+          index,
+          id: toolCall.id,
+          type: "function",
+          function: toolCall.function,
+        }));
+        response.write(
+          `data: ${JSON.stringify({
+            id,
+            object: "chat.completion.chunk",
+            created,
+            model: process.env.AZURE_FOUNDRY_MODEL,
+            choices: [
+              {
+                index: 0,
+                delta: { role: "assistant", tool_calls: toolDelta },
+                finish_reason: null,
+              },
+            ],
+          })}\n\n`,
+        );
+      } else {
+        response.write(
+          `data: ${JSON.stringify({
+            id,
+            object: "chat.completion.chunk",
+            created,
+            model: process.env.AZURE_FOUNDRY_MODEL,
+            choices: [
+              {
+                index: 0,
+                delta: { role: "assistant", content: outputText },
+                finish_reason: null,
+              },
+            ],
+          })}\n\n`,
+        );
+      }
+      response.write(
+        `data: ${JSON.stringify({
+          id,
+          object: "chat.completion.chunk",
+          created,
+          model: process.env.AZURE_FOUNDRY_MODEL,
+          choices: [
+            {
+              index: 0,
+              delta: {},
+              finish_reason: toolCalls.length > 0 ? "tool_calls" : "stop",
+            },
+          ],
+        })}\n\n`,
+      );
+      response.write("data: [DONE]\n\n");
+      response.end();
+      return;
+    }
+
+    response.json({
+      id:
+        typeof payload.id === "string"
+          ? payload.id
+          : "azure-responses-compat",
+      object: "chat.completion",
+      created: Math.floor(Date.now() / 1000),
+      model: process.env.AZURE_FOUNDRY_MODEL,
+      choices: [
+        {
+          index: 0,
+          finish_reason: toolCalls.length > 0 ? "tool_calls" : "stop",
+          message: {
+            role: "assistant",
+            content: outputText,
+            ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
+          },
+        },
+      ],
+      usage: chatUsage(payload.usage),
+    });
+  } catch (error) {
+    response.status(502).json({ error: messageOf(error) });
+  }
+});
+
+app.post("/azure-proxy/responses", async (request, response) => {
+  const baseUrl = process.env.AZURE_FOUNDRY_BASE_URL?.trim();
+  const apiKey = process.env.AZURE_FOUNDRY_API_KEY;
+  if (!baseUrl || !apiKey) {
+    response.status(500).json({ error: "Azure Foundry is not configured." });
+    return;
+  }
+  try {
+    const upstream = await fetch(baseUrl, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(request.body),
+    });
+    const text = await upstream.text();
     response.status(upstream.status).type("application/json").send(text);
   } catch (error) {
     response.status(502).json({ error: messageOf(error) });
@@ -176,6 +369,23 @@ app.post("/api/pdf/uploads", receivePdf, async (request, response) => {
 app.delete("/api/pdf/uploads/:uploadId", (request, response) => {
   pdfSummaries.removeUpload(request.params.uploadId);
   response.status(204).end();
+});
+
+app.post("/api/pdf/uploads/:uploadId/search", async (request, response) => {
+  if (typeof request.body?.query !== "string") {
+    response.status(400).json({ error: "Provide a keyword or short phrase to search." });
+    return;
+  }
+  try {
+    response.json(
+      await pdfSummaries.searchPdfWithAgent(
+        request.params.uploadId,
+        request.body.query,
+      ),
+    );
+  } catch (error) {
+    response.status(409).json({ error: messageOf(error) });
+  }
 });
 
 app.post("/api/pdf/uploads/:uploadId/summary", (request, response) => {
@@ -345,16 +555,28 @@ function isTaskInput(value: unknown): value is TaskInput {
   );
 }
 
-function safeJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return text;
-  }
-}
-
 function messageOf(error: unknown): string {
   return error instanceof Error
     ? error.message
     : "An unexpected server error occurred.";
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function chatUsage(value: unknown): Record<string, number> | undefined {
+  if (!isObject(value)) return undefined;
+  const inputTokens =
+    typeof value.input_tokens === "number" ? value.input_tokens : 0;
+  const outputTokens =
+    typeof value.output_tokens === "number" ? value.output_tokens : 0;
+  return {
+    prompt_tokens: inputTokens,
+    completion_tokens: outputTokens,
+    total_tokens:
+      typeof value.total_tokens === "number"
+        ? value.total_tokens
+        : inputTokens + outputTokens,
+  };
 }

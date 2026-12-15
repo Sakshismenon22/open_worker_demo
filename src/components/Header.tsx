@@ -9,7 +9,7 @@ export function Header({ readiness }: Props) {
   const ready = readiness?.ready === true;
   const failed = Boolean(readiness?.error);
   const label = ready
-    ? "SDK ready"
+    ? (readiness?.model ? `SDK ready · ${readiness.model}` : "SDK ready")
     : failed
       ? "SDK unavailable"
       : "Setup required";

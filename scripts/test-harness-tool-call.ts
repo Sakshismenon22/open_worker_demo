@@ -1,6 +1,8 @@
 import "dotenv/config";
 import { OpenWorkerAdapter } from "../server/openworker/openworkerAdapter.js";
 
+process.env.AZURE_FOUNDRY_MODEL ??= "gpt-5.2-codex";
+
 const adapter = new OpenWorkerAdapter();
 
 try {

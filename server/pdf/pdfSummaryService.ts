@@ -139,6 +139,30 @@ export class PdfSummaryService {
     return searchDocumentPages(upload.pages, query);
   }
 
+  async searchPdfWithAgent(uploadId: string, query: string) {
+    this.pruneExpired();
+    const upload = this.uploads.get(uploadId);
+    if (!upload) {
+      throw new Error(
+        "The validated PDF is no longer available. Upload it again to continue.",
+      );
+    }
+
+    const events: TaskEvent[] = [];
+    const answer = await this.adapter.runWorkflow(
+      (runPrompt) =>
+        runPrompt(
+          `Use the pdf_document.search_pdf_text tool to search this active PDF for the keyword or short phrase "${query.replaceAll('"', '\\"')}". Pass it as the query argument and return the matching page numbers and excerpts.`,
+          (event) => events.push(event),
+        ),
+      {
+        searchDocument: (searchQuery, maxResults) =>
+          searchDocumentPages(upload.pages, searchQuery, maxResults),
+      },
+    );
+    return { answer, events };
+  }
+
   startSummary(uploadId: string): { runId: string } {
     this.pruneExpired();
     const upload = this.uploads.get(uploadId);
@@ -511,6 +535,11 @@ function positiveIntegerEnv(
 
 function safeModelError(error: unknown): string {
   const message = error instanceof Error ? error.message : "";
+  const model =
+    process.env.AZURE_FOUNDRY_MODEL?.trim() || "gpt-5.2-codex";
+  if (message && !/^The OmniRoute request failed/u.test(message)) {
+    if (/provider error:/iu.test(message)) return `${message} Model: ${model}.`;
+  }
   if (/safety filter blocked|content filter rejected/iu.test(message)) {
     return message;
   }
@@ -519,19 +548,19 @@ function safeModelError(error: unknown): string {
       message,
     )
   ) {
-    return "Could not connect to OmniRoute. Check that the gateway is running and OMNIROUTE_BASE_URL is correct.";
+    return `Could not connect to Azure Foundry while running model ${model}. Check that AZURE_FOUNDRY_BASE_URL is reachable.`;
   }
   if (
     /unknown model|no such model|model.{0,40}(not found|not_found|unsupported|invalid|does not exist)/iu.test(
       message,
     )
   ) {
-    return "OmniRoute rejected the configured model. Check that OPENWORKER_MODEL is supported and enabled by the gateway.";
+    return `Azure Foundry rejected model ${model}. Check that AZURE_FOUNDRY_MODEL is supported and enabled.`;
   }
   if (
     /insufficient.?quota|quota exhausted|billing|credit balance/iu.test(message)
   ) {
-    return "The OmniRoute route has insufficient quota or credits. Check its provider quotas or choose another available route.";
+    return `Model ${model} has insufficient quota or credits. Check the Azure Foundry deployment quota or choose another available model.`;
   }
   if (/429|rate.?limit|too many requests/iu.test(message)) {
     return "The model provider rate limit was reached. Please try again shortly.";
@@ -546,7 +575,7 @@ function safeModelError(error: unknown): string {
     return "The model context limit was reached while processing this document. Try again with a smaller document.";
   }
   if (/401|403|unauthori[sz]ed|authentication/iu.test(message)) {
-    return "OpenWorker could not authenticate with the configured model provider. Check the server-side OmniRoute configuration.";
+    return `OpenWorker could not authenticate with Azure Foundry for model ${model}. Check AZURE_FOUNDRY_API_KEY and AZURE_FOUNDRY_BASE_URL.`;
   }
-  return "The OmniRoute request failed. Check the gateway logs for the provider error, then retry the summary.";
+  return `Model ${model} could not complete the PDF summary. Provider error: ${message || "unknown provider failure"}. Check the Azure Foundry configuration and logs, then retry.`;
 }

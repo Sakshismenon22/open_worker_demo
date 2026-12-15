@@ -8,6 +8,7 @@ import {
   FileUp,
   LoaderCircle,
   RefreshCw,
+  Search,
   ShieldCheck,
   Sparkles,
   Upload,
@@ -32,6 +33,10 @@ export function PdfSummaryWorkspace({ readiness, onBusyChange }: Props) {
   const [localError, setLocalError] = useState<string>();
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState<string>();
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchAnswer, setSearchAnswer] = useState("");
+  const [searchError, setSearchError] = useState("");
+  const [searching, setSearching] = useState(false);
   const busy =
     pdf.uploading ||
     pdf.status === "starting" ||
@@ -73,6 +78,28 @@ export function PdfSummaryWorkspace({ readiness, onBusyChange }: Props) {
           ? cause.message
           : "The report could not be copied.",
       );
+    }
+  }
+
+  async function searchPdf() {
+    const query = searchQuery.trim();
+    if (!query) {
+      setSearchError("Enter a keyword or short phrase.");
+      return;
+    }
+    setSearching(true);
+    setSearchError("");
+    setSearchAnswer("");
+    try {
+      setSearchAnswer(await pdf.searchPdf(query));
+    } catch (cause) {
+      setSearchError(
+        cause instanceof Error
+          ? cause.message
+          : "The PDF search could not be completed.",
+      );
+    } finally {
+      setSearching(false);
     }
   }
 
@@ -200,6 +227,61 @@ export function PdfSummaryWorkspace({ readiness, onBusyChange }: Props) {
             </div>
           )}
 
+          {pdf.upload && (
+            <div className="pdf-tool-panel">
+              <div className="pdf-tool-heading">
+                <span className="pdf-tool-icon">
+                  <Search size={14} />
+                </span>
+                <div>
+                  <strong>PDF tool: search_pdf_text</strong>
+                  <span>The PDF agent can search this document internally.</span>
+                </div>
+              </div>
+              <div className="pdf-tool-controls">
+                <input
+                  type="text"
+                  value={searchQuery}
+                  maxLength={200}
+                  disabled={busy || searching || readiness?.ready !== true}
+                  placeholder="Search for a keyword or phrase"
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") void searchPdf();
+                  }}
+                />
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={
+                    busy ||
+                    searching ||
+                    readiness?.ready !== true ||
+                    !searchQuery.trim()
+                  }
+                  onClick={() => void searchPdf()}
+                >
+                  {searching ? (
+                    <LoaderCircle className="spin" size={14} />
+                  ) : (
+                    <Search size={14} />
+                  )}
+                  {searching ? "Searching..." : "Search"}
+                </button>
+              </div>
+              {searchError && (
+                <p className="pdf-tool-error" role="alert">
+                  {searchError}
+                </p>
+              )}
+              {searchAnswer && (
+                <div className="pdf-tool-answer" aria-live="polite">
+                  <ReactMarkdown>{searchAnswer}</ReactMarkdown>
+                </div>
+              )}
+            </div>
+          )}
+
           {(localError || pdf.uploadError) && (
             <div className="pdf-error" role="alert">
               <AlertCircle size={15} />
@@ -224,6 +306,11 @@ export function PdfSummaryWorkspace({ readiness, onBusyChange }: Props) {
             <p className="form-hint error-hint">
               {readiness?.error ??
                 "Configure AZURE_FOUNDRY_API_KEY, AZURE_FOUNDRY_BASE_URL, and AZURE_FOUNDRY_MODEL on the server to summarise PDFs."}
+            </p>
+          )}
+          {readiness?.ready === true && readiness.model && (
+            <p className="form-hint">
+              PDF summaries are generated with {readiness.model}.
             </p>
           )}
 

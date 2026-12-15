@@ -213,6 +213,35 @@ export function usePdfSummary() {
     }
   }, [cancelRequested, runId, status]);
 
+  const searchPdf = useCallback(
+    async (query: string) => {
+      if (!upload) {
+        throw new Error("Upload a PDF before searching.");
+      }
+      const response = await fetch(
+        `/api/pdf/uploads/${encodeURIComponent(upload.uploadId)}/search`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query }),
+        },
+      );
+      const body = (await response.json()) as {
+        answer?: string;
+        events?: TaskEvent[];
+        error?: string;
+      };
+      if (!response.ok) {
+        throw new Error(body.error ?? "The PDF search could not be completed.");
+      }
+      if (body.events) {
+        setEvents((current) => [...current, ...(body.events ?? [])]);
+      }
+      return body.answer ?? "";
+    },
+    [upload],
+  );
+
   const reset = useCallback(async () => {
     if (status === "starting" || status === "running") return;
     stream.current?.close();
@@ -245,6 +274,7 @@ export function usePdfSummary() {
     endedAt,
     startSummary,
     cancelSummary,
+    searchPdf,
     reset,
   };
 }

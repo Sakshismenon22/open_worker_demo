@@ -45,32 +45,25 @@ export async function runModelToolTest(): Promise<ToolTestResult> {
     );
   }
 
-  const endpoint = toChatCompletionsUrl(baseUrl);
+  const endpoint = toResponsesUrl(baseUrl);
   const tool = {
     type: "function",
-    function: {
-      name: "get_document_info",
-      description: "Get basic information about a local document.",
-      parameters: {
-        type: "object",
-        properties: {
-          filename: {
-            type: "string",
-            description: "Name of the document.",
-          },
+    name: "get_document_info",
+    description: "Get basic information about a local document.",
+    parameters: {
+      type: "object",
+      properties: {
+        filename: {
+          type: "string",
+          description: "Name of the document.",
         },
-        required: ["filename"],
-        additionalProperties: false,
       },
+      required: ["filename"],
+      additionalProperties: false,
     },
   } as const;
 
-  const messages: Array<Record<string, unknown>> = [
-    {
-      role: "system",
-      content:
-        "You are a tool-testing assistant. If a function is available, call it when the user requests document information.",
-    },
+  const input: Array<Record<string, unknown>> = [
     {
       role: "user",
       content:
@@ -78,12 +71,12 @@ export async function runModelToolTest(): Promise<ToolTestResult> {
     },
   ];
 
-  const first = await chatCompletions(endpoint, apiKey, {
+  const first = await responsesRequest(endpoint, apiKey, {
     model,
-    messages,
+    input,
     tools: [tool],
     tool_choice: "required",
-    max_tokens: 300,
+    max_output_tokens: 300,
   });
   if (!first.ok) {
     throw new Error(providerError("First tool-call turn", first));
@@ -113,17 +106,22 @@ export async function runModelToolTest(): Promise<ToolTestResult> {
     status: "ready",
   };
 
-  messages.push(first.assistantMessage);
-  messages.push({
-    role: "tool",
-    tool_call_id: toolCall.id,
-    content: JSON.stringify(toolResult),
+  input.push({
+    type: "function_call",
+    call_id: toolCall.id,
+    name: toolCall.function.name,
+    arguments: toolCall.function.arguments,
+  });
+  input.push({
+    type: "function_call_output",
+    call_id: toolCall.id,
+    output: JSON.stringify(toolResult),
   });
 
-  const final = await chatCompletions(endpoint, apiKey, {
+  const final = await responsesRequest(endpoint, apiKey, {
     model,
-    messages,
-    max_tokens: 300,
+    input,
+    max_output_tokens: 300,
   });
   if (!final.ok) {
     throw new Error(providerError("Tool-result turn", final));
@@ -152,7 +150,7 @@ export async function runModelToolTest(): Promise<ToolTestResult> {
   };
 }
 
-async function chatCompletions(
+async function responsesRequest(
   endpoint: string,
   apiKey: string,
   body: Record<string, unknown>,
@@ -186,28 +184,40 @@ async function chatCompletions(
     };
   }
 
-  const choices = Array.isArray(payload.choices) ? payload.choices : [];
-  const choice =
-    choices.length > 0 && isObject(choices[0])
-      ? choices[0]
-      : {};
-  const assistantMessage = isObject(choice.message) ? choice.message : {};
-  const toolCalls = Array.isArray(assistantMessage.tool_calls)
-    ? (assistantMessage.tool_calls as ToolCall[])
-    : [];
+  const output = Array.isArray(payload.output) ? payload.output : [];
+  const toolCalls = output
+    .filter(
+      (item): item is Record<string, unknown> =>
+        isObject(item) && item.type === "function_call",
+    )
+    .map((item) => ({
+      id: typeof item.call_id === "string" ? item.call_id : "",
+      function: {
+        name: typeof item.name === "string" ? item.name : "",
+        arguments:
+          typeof item.arguments === "string" ? item.arguments : "{}",
+      },
+    }));
+  const content = output
+    .flatMap((item) =>
+      isObject(item) && Array.isArray(item.content) ? item.content : [],
+    )
+    .filter(
+      (item): item is Record<string, unknown> =>
+        isObject(item) && item.type === "output_text",
+    )
+    .map((item) => (typeof item.text === "string" ? item.text : ""))
+    .join("");
 
   return {
     ok: true as const,
     status: response.status,
     statusText: response.statusText,
     finishReason:
-      typeof choice.finish_reason === "string" ? choice.finish_reason : null,
-    content:
-      typeof assistantMessage.content === "string"
-        ? assistantMessage.content
-        : null,
+      typeof payload.status === "string" ? payload.status : null,
+    content: content || null,
     toolCalls,
-    assistantMessage,
+    assistantMessage: {} as Record<string, unknown>,
   };
 }
 
@@ -232,8 +242,15 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function toChatCompletionsUrl(rawBaseUrl: string): string {
+function toResponsesUrl(rawBaseUrl: string): string {
   const base = rawBaseUrl.trim().replace(/\/+$/u, "");
-  if (/\/chat\/completions$/iu.test(base)) return base;
-  return `${base}/chat/completions`;
+  if (/\/openai\/responses(?:\?|$)/iu.test(base)) return base;
+  const url = new URL(base);
+  url.pathname = url.pathname.replace(/\/+$/u, "").replace(/\/openai\/v1$/u, "/openai");
+  if (!url.pathname.endsWith("/openai")) {
+    url.pathname = "/openai";
+  }
+  url.pathname = `${url.pathname}/responses`;
+  url.search = "?api-version=2025-04-01-preview";
+  return url.toString();
 }

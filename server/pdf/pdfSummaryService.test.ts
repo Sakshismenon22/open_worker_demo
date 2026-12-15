@@ -123,6 +123,37 @@ test("searches a validated upload and rejects it after it is removed", async () 
   );
 });
 
+test("provides PDF search through the agent workflow while the upload is active", async () => {
+  const runner: PdfSummaryRunner = {
+    async runWorkflow<T>(
+      work: (prompt: PdfPromptRunner) => Promise<T>,
+      tools: PdfWorkflowTools,
+    ): Promise<T> {
+      return work(async () => {
+        const result = tools.searchDocument("Page 3", 5);
+        return JSON.stringify(result);
+      });
+    },
+  };
+  const service = new PdfSummaryService(runner);
+  const upload = await service.validateUpload(
+    await createPagedPdf(5),
+    "agent-search.pdf",
+  );
+
+  const result = await service.searchPdfWithAgent(
+    upload.uploadId,
+    "Page 3",
+  );
+  assert.match(result.answer, /pageNumber/u);
+
+  service.removeUpload(upload.uploadId);
+  await assert.rejects(
+    () => service.searchPdfWithAgent(upload.uploadId, "Page 3"),
+    /validated PDF is no longer available/u,
+  );
+});
+
 test("turns model-provider failures into actionable errors", async () => {
   const service = new PdfSummaryService(
     fakeRunner(async () => {
@@ -140,15 +171,15 @@ test("turns model-provider failures into actionable errors", async () => {
   );
 });
 
-test("explains OmniRoute model and connectivity failures", async () => {
+test("explains model and provider failures", async () => {
   const cases = [
     {
       cause: "model auto not found",
-      expected: /OPENWORKER_MODEL is supported/u,
+      expected: /AZURE_FOUNDRY_MODEL is supported/u,
     },
     {
       cause: "connect ECONNREFUSED 127.0.0.1:20128",
-      expected: /OMNIROUTE_BASE_URL is correct/u,
+      expected: /AZURE_FOUNDRY_BASE_URL is reachable/u,
     },
     {
       cause: "The model provider safety filter blocked this PDF request.",

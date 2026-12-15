@@ -84,6 +84,7 @@ export type HarnessToolTestResult = {
 };
 
 export type Readiness = {
+  model?: string;
   configured: boolean;
   ready: boolean;
   error?: string;

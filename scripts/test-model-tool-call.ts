@@ -1,6 +1,8 @@
 import "dotenv/config";
 import { runModelToolTest } from "../server/toolTestService.js";
 
+process.env.AZURE_FOUNDRY_MODEL ??= "gpt-5.2-codex";
+
 try {
   const result = await runModelToolTest();
   console.log(JSON.stringify(result, null, 2));
