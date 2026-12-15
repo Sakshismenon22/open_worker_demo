@@ -124,7 +124,9 @@ export function TaskForm({
         )}
         {!ready && !readinessError && (
           <p className="form-hint">
-            Add <code>OMNIROUTE_API_KEY</code> and <code>OPENWORKER_MODEL</code>{" "}
+            Add <code>AZURE_FOUNDRY_API_KEY</code>,{" "}
+            <code>AZURE_FOUNDRY_BASE_URL</code>, and{" "}
+            <code>AZURE_FOUNDRY_MODEL</code>{" "}
             to <code>.env</code>, then restart the server.
           </p>
         )}

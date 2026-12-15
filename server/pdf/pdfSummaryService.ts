@@ -537,7 +537,7 @@ function safeModelError(error: unknown): string {
   const message = error instanceof Error ? error.message : "";
   const model =
     process.env.AZURE_FOUNDRY_MODEL?.trim() || "gpt-5.2-codex";
-  if (message && !/^The OmniRoute request failed/u.test(message)) {
+  if (message) {
     if (/provider error:/iu.test(message)) return `${message} Model: ${model}.`;
   }
   if (/safety filter blocked|content filter rejected/iu.test(message)) {

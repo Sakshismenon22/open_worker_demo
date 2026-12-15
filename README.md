@@ -17,7 +17,7 @@ References:
 ## Requirements
 
 - Node.js 22.12 or later (the SDK supports Node.js 20+, while the complete Web example requires 22.12+).
-- An OmniRoute API key, a running OmniRoute gateway, and a model ID supported by that gateway.
+- An Azure AI Foundry project API key, project Responses endpoint, and deployed model name.
 - Text-based PDFs for the initial PDF workflow. OCR for scanned documents is not available.
 
 ## Setup
@@ -30,18 +30,14 @@ Copy-Item .env.example .env
 Set these values in `.env`:
 
 ```dotenv
-OMNIROUTE_API_KEY=your-key
-OMNIROUTE_BASE_URL=http://127.0.0.1:20128/v1
-OPENWORKER_MODEL=openai/gpt-oss-120b
+AZURE_FOUNDRY_API_KEY=your-key
+AZURE_FOUNDRY_BASE_URL=https://bfs-to-dev-foundry.services.ai.azure.com/api/projects/bfs-to-apps/openai/v1
+AZURE_FOUNDRY_MODEL=gpt-5.2-codex
 ```
 
-OmniRoute's default local gateway listens at `http://127.0.0.1:20128/v1`.
-Change `OMNIROUTE_BASE_URL` if your gateway uses a different address, and set
-`OPENWORKER_MODEL` to a concrete model ID supported by that gateway. The
-example uses `openai/gpt-oss-120b`, verified with the Harness Responses API;
-using an explicit ID avoids automatic routing to an incompatible provider.
-Keep the API key only in the server-side `.env`; do not use a `VITE_` variable
-for it.
+Set `AZURE_FOUNDRY_BASE_URL` to the Azure AI Foundry project Responses endpoint
+and `AZURE_FOUNDRY_MODEL` to an enabled deployment name. Keep the API key only
+in the server-side `.env`; do not use a `VITE_` variable for it.
 
 Optional server-side PDF/model limits:
 
@@ -132,12 +128,12 @@ The server exposes:
 
 ## SDK integration
 
-`server/openworker/openworkerAdapter.ts` is the only module that directly calls the Harness SDK. It starts the Harness, configures OmniRoute's OpenAI-compatible Responses endpoint with a server-side environment credential, registers the read-only PDF search callback, and creates separate text-task and PDF agents. The PDF agent can search only the currently active upload's extracted text; the callback returns bounded excerpts with page numbers and has no filesystem or network access. Each prompt gets a fresh session/run, whose events and result are consumed by the server; cancellation uses the session API. The browser-side adapter in `src/lib/openworker/openworkerAdapter.ts` only talks to this app's API.
+`server/openworker/openworkerAdapter.ts` is the only module that directly calls the Harness SDK. It starts the Harness, configures the Azure Foundry Responses endpoint with a server-side environment credential, registers the read-only PDF search callback, and creates separate text-task and PDF agents. The PDF agent can search only the currently active upload's extracted text; the callback returns bounded excerpts with page numbers and has no filesystem or network access. Each prompt gets a fresh session/run, whose events and result are consumed by the server; cancellation uses the session API. The browser-side adapter in `src/lib/openworker/openworkerAdapter.ts` only talks to this app's API.
 
 PDF extraction uses PDF.js on the server with PDF JavaScript evaluation
 disabled. The report download is generated locally by PDFKit; neither step adds
 another model provider or calls an external PDF service. The browser never
-receives the OmniRoute API key.
+receives the Azure Foundry API key.
 
 To support webpage automation later, configure a trusted browser-capable MCP server and explicitly register/select its documented tools. This demo intentionally does not invent a browser API or connect to an unspecified MCP service.
 

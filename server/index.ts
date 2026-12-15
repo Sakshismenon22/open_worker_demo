@@ -79,13 +79,13 @@ app.post("/azure-proxy/chat/completions", async (request, response) => {
     return;
   }
 
-  const messages: Array<Record<string, unknown>> = [];
+  const input: Array<Record<string, unknown>> = [];
   if (Array.isArray(request.body.messages)) {
     for (const message of request.body.messages.filter(isObject)) {
       if (message.role === "assistant" && Array.isArray(message.tool_calls)) {
         for (const toolCall of message.tool_calls.filter(isObject)) {
           const fn = isObject(toolCall.function) ? toolCall.function : {};
-          messages.push({
+          input.push({
             type: "function_call",
             call_id: typeof toolCall.id === "string" ? toolCall.id : "",
             name: typeof fn.name === "string" ? fn.name : "",
@@ -94,7 +94,7 @@ app.post("/azure-proxy/chat/completions", async (request, response) => {
           });
         }
       } else if (message.role === "tool") {
-        messages.push({
+        input.push({
           type: "function_call_output",
           call_id:
             typeof message.tool_call_id === "string"
@@ -106,7 +106,7 @@ app.post("/azure-proxy/chat/completions", async (request, response) => {
               : JSON.stringify(message.content),
         });
       } else {
-        messages.push({
+        input.push({
           role: typeof message.role === "string" ? message.role : "user",
           content:
             typeof message.content === "string"
@@ -116,6 +116,7 @@ app.post("/azure-proxy/chat/completions", async (request, response) => {
       }
     }
   }
+
   const tools = Array.isArray(request.body.tools)
     ? request.body.tools
         .filter(isObject)
@@ -134,7 +135,7 @@ app.post("/azure-proxy/chat/completions", async (request, response) => {
 
   const azureBody: Record<string, unknown> = {
     model: process.env.AZURE_FOUNDRY_MODEL,
-    input: messages,
+    input,
     max_output_tokens:
       typeof request.body.max_tokens === "number"
         ? request.body.max_tokens
@@ -176,9 +177,7 @@ app.post("/azure-proxy/chat/completions", async (request, response) => {
 
     const outputText = payload.output
       .filter(isObject)
-      .flatMap((item) =>
-        Array.isArray(item.content) ? item.content : [],
-      )
+      .flatMap((item) => (Array.isArray(item.content) ? item.content : []))
       .filter(isObject)
       .filter((item) => item.type === "output_text")
       .map((item) => (typeof item.text === "string" ? item.text : ""))
@@ -196,54 +195,39 @@ app.post("/azure-proxy/chat/completions", async (request, response) => {
         },
       }));
 
+    const id =
+      typeof payload.id === "string" ? payload.id : "azure-responses-compat";
     if (request.body.stream === true) {
-      const id =
-        typeof payload.id === "string"
-          ? payload.id
-          : "azure-responses-compat";
       const created = Math.floor(Date.now() / 1000);
       response.setHeader("Content-Type", "text/event-stream");
       response.setHeader("Cache-Control", "no-cache");
       response.setHeader("Connection", "keep-alive");
-      if (toolCalls.length > 0) {
-        const toolDelta = toolCalls.map((toolCall, index) => ({
-          index,
-          id: toolCall.id,
-          type: "function",
-          function: toolCall.function,
-        }));
-        response.write(
-          `data: ${JSON.stringify({
-            id,
-            object: "chat.completion.chunk",
-            created,
-            model: process.env.AZURE_FOUNDRY_MODEL,
-            choices: [
-              {
-                index: 0,
-                delta: { role: "assistant", tool_calls: toolDelta },
-                finish_reason: null,
-              },
-            ],
-          })}\n\n`,
-        );
-      } else {
-        response.write(
-          `data: ${JSON.stringify({
-            id,
-            object: "chat.completion.chunk",
-            created,
-            model: process.env.AZURE_FOUNDRY_MODEL,
-            choices: [
-              {
-                index: 0,
-                delta: { role: "assistant", content: outputText },
-                finish_reason: null,
-              },
-            ],
-          })}\n\n`,
-        );
-      }
+      response.write(
+        `data: ${JSON.stringify({
+          id,
+          object: "chat.completion.chunk",
+          created,
+          model: process.env.AZURE_FOUNDRY_MODEL,
+          choices: [
+            {
+              index: 0,
+              delta:
+                toolCalls.length > 0
+                  ? {
+                      role: "assistant",
+                      tool_calls: toolCalls.map((toolCall, index) => ({
+                        index,
+                        id: toolCall.id,
+                        type: "function",
+                        function: toolCall.function,
+                      })),
+                    }
+                  : { role: "assistant", content: outputText },
+              finish_reason: null,
+            },
+          ],
+        })}\n\n`,
+      );
       response.write(
         `data: ${JSON.stringify({
           id,
@@ -265,10 +249,7 @@ app.post("/azure-proxy/chat/completions", async (request, response) => {
     }
 
     response.json({
-      id:
-        typeof payload.id === "string"
-          ? payload.id
-          : "azure-responses-compat",
+      id,
       object: "chat.completion",
       created: Math.floor(Date.now() / 1000),
       model: process.env.AZURE_FOUNDRY_MODEL,
@@ -285,29 +266,6 @@ app.post("/azure-proxy/chat/completions", async (request, response) => {
       ],
       usage: chatUsage(payload.usage),
     });
-  } catch (error) {
-    response.status(502).json({ error: messageOf(error) });
-  }
-});
-
-app.post("/azure-proxy/responses", async (request, response) => {
-  const baseUrl = process.env.AZURE_FOUNDRY_BASE_URL?.trim();
-  const apiKey = process.env.AZURE_FOUNDRY_API_KEY;
-  if (!baseUrl || !apiKey) {
-    response.status(500).json({ error: "Azure Foundry is not configured." });
-    return;
-  }
-  try {
-    const upstream = await fetch(baseUrl, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(request.body),
-    });
-    const text = await upstream.text();
-    response.status(upstream.status).type("application/json").send(text);
   } catch (error) {
     response.status(502).json({ error: messageOf(error) });
   }

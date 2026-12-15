@@ -67,7 +67,7 @@ export class OpenWorkerAdapter {
     let initializationPhase = "starting Harness";
     try {
       // SDK startup and provider setup: https://openworker.com/docs/sdk/desktop/#start-the-embedded-harness
-      // Keep the OmniRoute key in this trusted Node process.
+      // Keep the Azure Foundry key in this trusted Node process.
       const harness = await Harness.start({
         appId: "openworker-task-demo",
         stateDir: resolve(".openworker-gpt-5-2-codex-adapter-v1"),

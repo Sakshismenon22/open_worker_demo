@@ -111,7 +111,7 @@ export function ToolCallWorkspace({ readiness, onBusyChange }: Props) {
           <div className="capability-note">
             <Braces size={17} />
             <p>
-              Sends a minimal Chat Completions function-call request to the
+              Sends a minimal Responses API function-call request to the
               configured model, executes a local mock tool result, and sends that
               result back to the model.
             </p>

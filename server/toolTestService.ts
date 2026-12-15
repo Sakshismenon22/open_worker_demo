@@ -244,13 +244,14 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 function toResponsesUrl(rawBaseUrl: string): string {
   const base = rawBaseUrl.trim().replace(/\/+$/u, "");
-  if (/\/openai\/responses(?:\?|$)/iu.test(base)) return base;
+  if (/\/responses(?:\?|$)/iu.test(base)) return base;
   const url = new URL(base);
-  url.pathname = url.pathname.replace(/\/+$/u, "").replace(/\/openai\/v1$/u, "/openai");
-  if (!url.pathname.endsWith("/openai")) {
-    url.pathname = "/openai";
+  const pathname = url.pathname.replace(/\/+$/u, "");
+  if (pathname.endsWith("/openai/v1")) {
+    url.pathname = `${pathname}/responses`;
+  } else {
+    url.pathname = `${pathname}/openai/v1/responses`;
   }
-  url.pathname = `${url.pathname}/responses`;
-  url.search = "?api-version=2025-04-01-preview";
+  url.search = "";
   return url.toString();
 }
